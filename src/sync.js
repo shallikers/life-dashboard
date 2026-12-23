@@ -34,6 +34,8 @@ var Sync = (function () {
     cells = cells || [];
     var cols = C.TABLES[table].cols, heads = (cells[0] || []).map(function (x) { return String(x).trim(); }), at = cols.map(function (c) { return heads.indexOf(c.label); });
     if (!heads.length) return { rows: [], at: cols.map(function (_, i) { return i; }), blank: true, height: 0 };
+    // Headings added by a newer version of the app are put in for you. Any other missing one is a mistake to fix by hand.
+    var add = [], end = heads.length; at.forEach(function (x, i) { if (x < 0 && cols[i].late) { at[i] = end; add.push({ at: end++, label: cols[i].label }); } });
     at.forEach(function (x, i) { if (x < 0) throw new Error('The “' + table + '” tab has lost its “' + cols[i].label + '” heading. Put it back, then try again.'); });
     var rows = [], used = {}, fixed = false;
     cells.slice(1).forEach(function (line, n) {
@@ -48,7 +50,7 @@ var Sync = (function () {
       if (!r.id || used[r.id]) { r.id = 'sheet' + (n + 2) + '-' + rows.length; fixed = true; }
       used[r.id] = 1; rows.push(r);
     });
-    return { rows: rows, at: at, fixed: fixed, height: cells.length - 1 };
+    return { rows: rows, at: at, add: add, fixed: fixed, height: cells.length - 1 };
   }
   function letter(i) { var s = ''; for (i++; i > 0; i = Math.floor((i - 1) / 26)) s = String.fromCharCode(65 + (i - 1) % 26) + s; return s; }
   // Rows to cells, one column at a time, so extra columns in the sheet are left alone. Old rows underneath are emptied.

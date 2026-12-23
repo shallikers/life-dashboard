@@ -1,1 +1,1 @@
-{ "name": "life-dashboard", "version": "0.3.3", "private": true, "description": "Counts days, visa dates and a budget for people living abroad", "scripts": { "build": "node tools/build.js", "test": "node --test" } }
+{ "name": "life-dashboard", "version": "0.4.0", "private": true, "description": "Counts days, visa dates and a budget for people living abroad", "scripts": { "build": "node tools/build.js", "test": "node --test" } }

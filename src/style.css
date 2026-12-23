@@ -39,6 +39,13 @@ nav button[aria-current]{background:#fff;color:var(--sea)}
 .bar em{position:absolute;top:0;bottom:0;width:2px;background:#fff}
 .dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:22px 40px}
 .big{font-size:40px;font-weight:800;line-height:1.1}.warn{color:var(--sun)}
+h1+p{font-size:18px}
+.then{display:grid;gap:14px}.then h2{font-size:20px}.then dl{margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:12px 40px}.then dl>div{display:grid;grid-template-columns:76px 1fr;gap:14px}.then dt{font-weight:700}.then dd{margin:0}.then span{color:var(--sky)}
+.facts{display:grid}
+.fact{display:grid;gap:6px;align-content:start;width:100%;padding:22px 0;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;color:inherit;text-align:left;font-weight:400}
+.facts .fact:first-child{padding-top:0}.fact h2{font-size:18px;font-weight:700;letter-spacing:0;text-decoration:underline;text-decoration-color:#9cc6dc;text-underline-offset:4px}.fact .big{font-size:32px}.fact .meter{display:block;margin-top:4px}.fact:hover h2{text-decoration-color:var(--sea)}
+@media(min-width:900px){.facts.f2,.facts.f4{grid-template-columns:1fr 1fr;column-gap:64px}.facts.f3{grid-template-columns:repeat(3,1fr);column-gap:48px}.facts .fact{padding-top:0}}
+.months12{display:grid;gap:4px}.months12 button{display:grid;grid-template-columns:56px 1fr 64px;gap:12px;align-items:center;border:0;padding:0 8px;margin-inline:-8px;color:inherit;font-weight:400;text-align:left}.months12 button[aria-current]{background:var(--pale)}.months12 .t{height:18px;background:#dfe9ef;border-radius:3px;position:relative}.months12 i{display:block;height:100%;background:var(--sea2);border-radius:3px}.months12 u{position:absolute;top:-4px;bottom:-4px;width:3px;background:var(--sun)}.months12 b{text-align:right;font-weight:600}
 main{padding-block:40px 72px;display:grid;gap:48px}
 section{display:grid;gap:16px}
 .list>div{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center;justify-content:space-between;padding-block:14px;border-bottom:1px solid var(--line)}

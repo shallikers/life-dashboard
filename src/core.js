@@ -18,7 +18,9 @@ var Core = (function () {
       { key: 'report', label: '90-day reports', type: 'yesno' },
       { key: 'reportBy', label: 'Next report date', type: 'date', help: 'From the last receipt. Leave empty to work it out' },
       { key: 'leaveFor', label: 'Leave date is for the visit from', type: 'auto' },
-      { key: 'reportFor', label: 'Report date is for the visit from', type: 'auto' }
+      { key: 'reportFor', label: 'Report date is for the visit from', type: 'auto' },
+      { key: 'extend', label: 'Days an extension adds', type: 'number', late: true, help: 'If the stay can be extended without leaving. Leave empty if not' },
+      { key: 'visaBy', label: 'Visa must be used by', type: 'date', late: true, help: 'The last day to enter on it' }
     ] },
     'Limits': { one: 'day limit', cols: [
       { key: 'id', label: 'Id', type: 'id' },
@@ -93,25 +95,39 @@ var Core = (function () {
       { key: 'status', label: 'Is it yours?', type: 'choice', options: ['Yes', 'Ask me', 'Not mine', 'Not regular'], need: true },
       { key: 'seen', label: 'First seen', type: 'date' }
     ] },
+    'Checklist': { one: 'tick', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'what', label: 'What', type: 'choice', options: ['card', 'home'], need: true },
+      { key: 'person', label: 'Person', type: 'person', need: true },
+      { key: 'visit', label: 'Visit from', type: 'date', need: true },
+      { key: 'done', label: 'Done', type: 'date' }
+    ] },
     'Settings': { one: 'setting', cols: [
       { key: 'id', label: 'Setting', type: 'id' },
       { key: 'value', label: 'Value', type: 'text' }
     ] }
   };
   var SETTINGS = [
-    { key: 'home', label: 'Home country', type: 'country', def: 'United Kingdom' },
-    { key: 'live', label: 'Country you live in now', type: 'country', def: 'Thailand' },
-    { key: 'first', label: 'Track days from', type: 'date', def: '2027-01-01' },
-    { key: 'homeMoney', label: 'Home currency', type: 'text', def: 'GBP' },
-    { key: 'liveMoney', label: 'Currency where you live', type: 'text', def: 'THB' },
-    { key: 'rate', label: 'How many of it to one of home', type: 'number', def: '43.6' },
-    { key: 'budget', label: 'Use the budget', type: 'yesno', def: 'Yes' },
-    { key: 'statementsFrom', label: 'First month of statements', type: 'month', def: '2027-01' },
-    { key: 'warn', label: 'Warn this many days before a visa date', type: 'number', def: '14' },
-    { key: 'setup', label: 'Set-up budget for one-offs', type: 'number', def: '' },
-    { key: 'bring', label: 'Money you expect to bring in this year', type: 'number', def: '' },
-    { key: 'tax', label: 'Tax to expect on it', type: 'number', def: '' }
+    { key: 'home', group: 'Countries', label: 'Home country', type: 'country', def: 'United Kingdom' },
+    { key: 'live', group: 'Countries', label: 'Country you live in now', type: 'country', def: 'Thailand' },
+    { key: 'homeMoney', group: 'Money', label: 'Home currency', type: 'text', def: 'GBP' },
+    { key: 'liveMoney', group: 'Money', label: 'Currency where you live', type: 'text', def: 'THB' },
+    { key: 'rate', group: 'Money', label: 'How many of it to one of home', type: 'number', def: '43.6' },
+    { key: 'me', group: 'Tracking', label: 'Which person is you', type: 'person', def: '' },
+    { key: 'first', group: 'Tracking', label: 'Track days from', type: 'date', def: '2027-01-01' },
+    { key: 'warn', group: 'Tracking', label: 'Warn this many days before a visa date', type: 'number', def: '14' },
+    { key: 'budget', group: 'Budget', label: 'Use the budget', type: 'yesno', def: 'Yes' },
+    { key: 'statementsFrom', group: 'Budget', label: 'First month of statements', type: 'month', def: '2027-01' },
+    { key: 'setup', group: 'Budget', label: 'Set-up budget for one-offs', type: 'number', def: '' },
+    { key: 'spouse', group: 'Budget', label: 'Claim the tax allowance for a husband or wife', type: 'yesno', def: 'No', only: 'tax' }
   ];
+  // Rules that belong to one country. Tax: Thai Revenue Department rates as set out by PwC, reviewed 24 August 2026.
+  var RULES = {
+    Thailand: {
+      tax: { checked: '2026-08-24', days: 180, bands: [[150000, 0], [300000, 0.05], [500000, 0.1], [750000, 0.15], [1000000, 0.2], [2000000, 0.25], [5000000, 0.3], [Infinity, 0.35]], work: 0.5, workMost: 100000, self: 60000, spouse: 60000 },
+      arrive: { cardFrom: 2, card: 'https://tdac.immigration.go.th' }
+    }
+  };
 
   // ---- Dates are whole-day numbers inside, yyyy-mm-dd text outside. ----
   function num(iso) {
@@ -131,6 +147,7 @@ var Core = (function () {
     var def = SETTINGS.filter(function (x) { return x.key === key; })[0];
     return row && row.value !== '' && row.value != null ? String(row.value) : def ? def.def : '';
   }
+  function rules(s) { var live = setting(s, 'live'), k = Object.keys(RULES).filter(function (x) { return same(x, live); })[0]; return k ? RULES[k] : {}; }
   function people(f) { return String(f.people || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean); }
 
   // ---- Where someone is ----
@@ -150,6 +167,8 @@ var Core = (function () {
     return at;
   }
   function person(s, id) { return (s.People || []).filter(function (p) { return p.id === id; })[0]; }
+  // The person the page talks to. Falls back to the first one.
+  function lead(s) { return person(s, setting(s, 'me')) || (s.People || [])[0]; }
   function place(s, id, n) { return placeFrom(person(s, id).start, legs(s, id), n); }
 
   // Visits to a country: [{ in, out }], out is the day they leave, or null if none is booked.
@@ -181,7 +200,9 @@ var Core = (function () {
         var mine = function (d, visit) { return d !== null && v.in <= today && d >= v.in && (num(visit) === null || Math.abs(num(visit) - v.in) <= 3); };
         var st = mine(stamp, p.leaveFor), rp = mine(rep, p.reportFor);
         var end = st ? stamp : stay > 0 ? v.in + stay - 1 : null;
-        if (end !== null) out.push({ who: p.id, name: p.name, kind: 'leave', date: end, est: !st, in: v.in, out: v.out, covered: v.out !== null && v.out <= end });
+        // An extension is offered until the stamp shows it has been used.
+        var more = Number(p.extend) > 0 && !(st && stay > 0 && end > v.in + stay + 1) ? end + Number(p.extend) : null;
+        if (end !== null) out.push({ who: p.id, name: p.name, kind: 'leave', date: end, est: !st, in: v.in, out: v.out, more: more, covered: v.out !== null && v.out <= end });
         if (yes(p.report)) {
           var d = rp ? rep : v.in + 89;
           if (!rp) while (d + 7 < today) d += 90;
@@ -191,6 +212,25 @@ var Core = (function () {
     });
     out.forEach(function (d) { d.days = d.date - today; });
     return out.sort(function (a, b) { return a.date - b.date; });
+  }
+
+  // ---- Arriving: what to do from two weeks before landing until 30 days after ----
+  function arrivals(s, today) {
+    var live = setting(s, 'live'), rule = rules(s).arrive, out = [];
+    (s.People || []).forEach(function (p) {
+      visits(s, p.id, live).forEach(function (v) {
+        // Someone who was there when tracking began didn't arrive then.
+        if (!legs(s, p.id).some(function (l) { return l.b === v.in && same(l.to, live); })) return;
+        if (today < v.in - 14 || today > v.in + 30 || v.out !== null && v.out < today) return;
+        var tick = function (what) { return (s.Checklist || []).some(function (c) { return c.what === what && c.person === p.id && num(c.visit) === v.in && c.done; }); };
+        var use = num(p.visaBy), add = function (what, done, extra) { out.push(Object.assign({ what: what, who: p.id, name: p.name, in: v.in, done: done }, extra)); };
+        if (use !== null && today <= v.in) add('visa', v.in <= use, { by: use, auto: true });
+        if (rule && today <= v.in) add('card', tick('card'), { from: v.in - rule.cardFrom, link: rule.card, now: today >= v.in - rule.cardFrom });
+        if (today >= v.in && Number(p.stay) > 0) add('stamp', num(p.leaveBy) !== null && num(p.leaveBy) >= v.in && num(p.leaveFor) !== null && Math.abs(num(p.leaveFor) - v.in) <= 3, { auto: true });
+        if (rule && today >= v.in) add('home', tick('home'));
+      });
+    });
+    return out;
   }
 
   // ---- Day limits ----
@@ -203,7 +243,7 @@ var Core = (function () {
         if (n <= today) used++; else planned++;
       }
       var most = l.kind !== 'At least', total = used + planned, max = Number(l.days);
-      return { id: l.id, name: p.name, country: l.country, from: a, to: b, most: most, days: max, weekdays: l.count === 'Weekdays',
+      return { id: l.id, who: p.id, name: p.name, country: l.country, from: a, to: b, most: most, days: max, weekdays: l.count === 'Weekdays',
         used: used, total: total, left: max - total, state: b < today ? 'over' : a > today ? 'later' : 'now',
         ok: most ? total <= max : total >= max };
     });
@@ -318,12 +358,52 @@ var Core = (function () {
     for (; m <= month; m = nextMonth(m)) { if (!hasSpending(s, m)) continue; var x = spend(s, m, today); out.plan += x.plan; out.actual += x.actual; out.months++; if (!x.complete) out.complete = false; out.oneOff += x.oneOff.reduce(function (t, r) { return t + ownMoney(s, r); }, 0); }
     return out;
   }
-  // Money used in the country in a year: everything paid there, and cash on the day it was taken out.
-  function broughtIn(s, year) {
-    var t = 0; (s.Spending || []).forEach(function (r) { if (r.where === 'Inside' && r.kind !== 'Leave out' && String(r.date).slice(0, 4) === year) t += ownMoney(s, r); });
-    (s.Cash || []).forEach(function (c) { if (String(c.date).slice(0, 4) === year) t += Number(c.amount) || 0; });
+  // Money used in the country in a year or a month: everything paid there, and cash on the day it was taken out.
+  function broughtIn(s, when) {
+    var hit = function (d) { return String(d).slice(0, when.length) === when; }, t = 0;
+    (s.Spending || []).forEach(function (r) { if (r.where === 'Inside' && r.kind !== 'Leave out' && hit(r.date)) t += ownMoney(s, r); });
+    (s.Cash || []).forEach(function (c) { if (hit(c.date)) t += Number(c.amount) || 0; });
     return t;
   }
+  // The last months with anything in them, oldest first, for the list on the Budget page.
+  function months(s, today, most) {
+    var seen = {}; (s.Spending || []).forEach(function (r) { var m = String(r.date).slice(0, 7); if (/^\d{4}-\d{2}$/.test(m) && num(m + '-01') <= today) seen[m] = 1; });
+    return Object.keys(seen).sort().slice(-(most || 12)).map(function (m) { var x = spend(s, m, today); return { month: m, perDay: x.perDay, there: x.there, daily: x.daily, trial: x.trial, complete: x.complete }; });
+  }
+
+  // ---- Tax where you live ----
+  function taxOn(rule, income, spouse) {
+    var work = Math.min(income * rule.work, rule.workMost), own = rule.self, both = spouse ? rule.spouse : 0, taxed = Math.max(0, income - work - own - both), low = 0, tax = 0;
+    rule.bands.forEach(function (b) { if (taxed > low) tax += (Math.min(taxed, b[0]) - low) * b[1]; low = b[0]; });
+    return { income: income, work: work, self: own, spouse: both, taxed: taxed, tax: tax };
+  }
+  // The whole calendar year: what has been used so far, then what's expected for the rest of it.
+  // Until three full months are in, the rest comes from the budget. After that it comes from the real daily figure.
+  function taxYear(s, today) {
+    var rule = rules(s).tax, p = lead(s); if (!rule || !p) return null;
+    var first = setting(s, 'statementsFrom'), now = iso(today).slice(0, 7), y = now.slice(0, 4); if (first.slice(0, 4) > y) y = first.slice(0, 4);
+    var a = num(y + '-01-01'), b = num(y + '-12-31'), ls = legs(s, p.id), live = setting(s, 'live'), days = 0, n;
+    for (n = a; n <= b; n++) if (same(placeFrom(p.start, ls, n), live)) days++;
+    var full = [], real = 0, on = 0, m = y + '-01', i;
+    for (i = 0; i < 12; i++, m = nextMonth(m)) {
+      if (m >= now || m < first || !hasSpending(s, m)) continue;
+      var x = spend(s, m, today); if (!x.lines[0].known) continue;
+      full.push(m); if (!x.there) continue;
+      real += x.day; on += x.there;
+    }
+    var known = full.length >= 3 && on > 0, daily = known ? real / on : dailyBudget(s), dayLines = (s['Budget Lines'] || []).filter(function (l) { return l.per === 'Day'; }).map(function (l) { return l.id; });
+    var so = 0, rest = 0;
+    for (m = y + '-01', i = 0; i < 12; i++, m = nextMonth(m)) {
+      var used = broughtIn(s, m); so += used;
+      if (full.indexOf(m) >= 0) continue;
+      var from = num(m + '-01'), will = daily * daysThere(s, from, from + monthDays(m) - 1);
+      plan(s, m).rows.forEach(function (r) { if (r.where === 'Inside' && dayLines.indexOf(r.id) < 0) will += r.home * (Number(setting(s, 'rate')) || 1); });
+      rest += Math.max(0, will - used);
+    }
+    var sp = yes(setting(s, 'spouse')), all = taxOn(rule, so + rest, sp);
+    return Object.assign(all, { year: y, so: so, rest: rest, soTax: taxOn(rule, so, sp).tax, days: days, need: rule.days, resident: days >= rule.days, daily: daily, real: known, full: full.length, checked: rule.checked });
+  }
+
   // Payments to ask about: ones marked "Ask me", and any that turn up once a month for about the same amount and aren't on the list.
   function plainName(x) { return String(x || '').toLowerCase().replace(/[^a-z]+/g, ' ').trim(); }
   function newRegular(s) {
@@ -380,6 +460,6 @@ var Core = (function () {
   }
 
   return { TABLES: TABLES, SETTINGS: SETTINGS, STATUS: STATUS, num: num, iso: iso, weekday: weekday, monthDays: monthDays, nextMonth: nextMonth, same: same, yes: yes,
-    setting: setting, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, GROUPS: GROUPS, KINDS: KINDS, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
+    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

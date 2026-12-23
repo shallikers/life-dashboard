@@ -13,7 +13,7 @@ def col(s):
     return n-1
 def put(rng,vals):
     m=re.match(r"'(.+)'!([A-Z]+)(\d+)",rng); t=sheet['tabs'][m[1]]; c0=col(m[2]); r0=int(m[3])-1
-    assert r0+len(vals)<=t['rows'],'past the end of the sheet'
+    assert r0+len(vals)<=t['rows'],'past the end of the sheet'; assert c0+max(map(len,vals))<=t.get('cols',26),'past the last column'
     for i,row in enumerate(vals):
         while len(t['cells'])<=r0+i: t['cells'].append([])
         line=t['cells'][r0+i]
@@ -34,9 +34,9 @@ def google(route):
         for d in b['data']: put(d['range'],d['values'])
     elif u.path.endswith(':batchUpdate'):
         for x in b['requests']:
-            if 'addSheet' in x: p=x['addSheet']['properties']; sheet['tabs'][p['title']]={'id':len(sheet['tabs']),'rows':p['gridProperties']['rowCount'],'cells':[]}
-            else: a=x['appendDimension']; next(t for t in sheet['tabs'].values() if t['id']==a['sheetId'])['rows']+=a['length']
-    else: r={'sheets':[{'properties':{'sheetId':t['id'],'title':n,'gridProperties':{'rowCount':t['rows']}}} for n,t in sheet['tabs'].items()]}
+            if 'addSheet' in x: p=x['addSheet']['properties']; sheet['tabs'][p['title']]={'id':len(sheet['tabs']),'rows':p['gridProperties']['rowCount'],'cols':p['gridProperties']['columnCount'],'cells':[]}
+            else: a=x['appendDimension']; next(t for t in sheet['tabs'].values() if t['id']==a['sheetId'])['rows' if a['dimension']=='ROWS' else 'cols']+=a['length']
+    else: r={'sheets':[{'properties':{'sheetId':t['id'],'title':n,'gridProperties':{'rowCount':t['rows'],'columnCount':t.get('cols',26)}}} for n,t in sheet['tabs'].items()]}
     route.fulfill(status=200,headers=cors,content_type='application/json',body=json.dumps(r))
 GSI="window.google=window.google||{};google.accounts={oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:c=>({requestAccessToken:()=>{if(c.scope!=='https://www.googleapis.com/auth/drive.file')throw 0;setTimeout(()=>c.callback({access_token:'PASS',expires_in:3600}),30)}})}};"
 PICK="window.gapi={load:(n,f)=>f()};const V=function(){};['setMode','setOwnedByMe','setLabel'].forEach(k=>V.prototype[k]=function(){return this});const B=function(){};['addView','setOAuthToken','setDeveloperKey','setAppId','setTitle'].forEach(k=>B.prototype[k]=function(){return this});B.prototype.setCallback=function(f){this.f=f;return this};B.prototype.build=function(){return{setVisible:()=>this.f({action:'picked',docs:[{id:'SHEET',name:'Life Dashboard'}]})}};google.picker={DocsView:V,PickerBuilder:B,ViewId:{},DocsViewMode:{},Action:{PICKED:'picked',CANCEL:'cancel'}};"
@@ -75,7 +75,7 @@ with sync_playwright() as pw:
     s=person(b,1200,900); s.click('text=Start with my own'); s.screenshot(path=OUT+'/setup.png',full_page=True); ok('other pages wait for a person',s.locator('nav button[disabled]').count()==3)
     add2=lambda p,n:(p.click('text="Add a person"'),p.fill('#r-name',n),p.click('form[data-t=People] >> text=Save'),p.wait_for_timeout(150))
     add2(s,'Ana'); add2(s,'=Jo'); s.click('text=Connect a Google Sheet'); s.wait_for_selector('text=Matched your sheet'); 
-    ok('tabs made and filled',len(sheet['tabs'])==11 and sheet['tabs']['People']['cells'][2][1]=='=Jo' and sheet['tabs']['Notes']['cells']==[['mine']])
+    ok('tabs made and filled',len(sheet['tabs'])==12 and sheet['tabs']['People']['cells'][2][1]=='=Jo' and sheet['tabs']['Notes']['cells']==[['mine']])
     # the other person joins on a phone
     j=person(b,390,844); j.click('text=I already have a sheet'); j.wait_for_selector('text=Matched your sheet'); ok('second person sees the same',j.evaluate("JSON.parse(localStorage['life-dashboard-1']).data.People.length")==2)
     fl={'f-leave':'2027-02-10','f-arrive':'2027-02-10','f-from':'United Kingdom','f-to':'Thailand','f-flight':'AA1'}
@@ -90,6 +90,12 @@ with sync_playwright() as pw:
     sheet['tabs']['Cash']['cells'].append(['','2027-02-12','17000']); s.click('text=Check now'); s.wait_for_timeout(500); ok('a row typed in the sheet arrives',s.evaluate("JSON.parse(localStorage['life-dashboard-1']).data.Cash.length")==1 and sheet['tabs']['Cash']['cells'][1][0]!='')
     sheet['deny']=True; add(s,'Trips','Add a flight',{**fl,'f-flight':'CC3','f-leave':'2027-04-10','f-arrive':'2027-04-10'}); s.wait_for_timeout(400); ok('a refusal is explained and nothing is lost','can’t open that sheet' in s.locator('.err').first.inner_text() and 'CC3' in got(s)); sheet['deny']=False
     s.click('text=Send now'); s.wait_for_timeout(500); ok('sent afterwards',any('CC3' in r for r in sheet['tabs']['Flights']['cells']))
+    # a sheet from the version before: two headings and a tab short
+    ppl=sheet['tabs']['People']; ppl['cols']=9; ppl['cells']=[r[:9] for r in ppl['cells']]; del sheet['tabs']['Checklist']; s.click('text=Check now'); s.wait_for_timeout(700)
+    ok('an older sheet is brought up to date',ppl['cells'][0][9:]==['Days an extension adds','Visa must be used by'] and ppl['cols']==11 and 'Checklist' in sheet['tabs'] and [r[1] for r in ppl['cells'][1:]]==['Ana','=Jo'])
+    s.click('nav >> text=Set up'); s.locator('button[data-open=People]').first.click(); s.fill('#r-extend','30'); s.click('form[data-t=People] >> text=Save'); s.wait_for_timeout(500); ok('the new column is used',ppl['cells'][1][9]=='30')
+    s.click('button[data-set=Tracking]'); s.select_option('#s-me',label='Ana'); s.click('form[data-form=settings] >> text=Save'); s.wait_for_timeout(500); ok('one group of settings saves without touching the rest',any(r[0]=='me' and r[1] for r in sheet['tabs']['Settings']['cells']) and any(r[:2]==['live','Thailand'] for r in sheet['tabs']['Settings']['cells']))
+    s.click('button[data-set=Money]'); s.fill('#s-rate','0'); s.click('form[data-form=settings] >> text=Save'); s.wait_for_timeout(100); ok('a bad rate is refused and stays on screen','above 0' in s.locator('.err').first.inner_text() and s.input_value('#s-rate')=='0'); s.click('form[data-form=settings] >> text=Cancel')
     s.click('nav >> text=Now'); s.screenshot(path=OUT+'/linked.png',full_page=True)
     print('page errors:',errs); b.close()
 sys.exit(1 if errs else 0)

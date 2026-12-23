@@ -57,7 +57,7 @@ var Google = (function () {
   // Reads every tab, making any that are missing.
   function read(id) {
     var names = Object.keys(Core.TABLES), tabs = {};
-    var look = function () { return call(at(id, '?fields=' + encodeURIComponent('sheets.properties(sheetId,title,gridProperties)'))).then(function (r) { tabs = {}; r.sheets.forEach(function (s) { tabs[s.properties.title] = { id: s.properties.sheetId, rows: (s.properties.gridProperties || {}).rowCount || 0 }; }); }); };
+    var look = function () { return call(at(id, '?fields=' + encodeURIComponent('sheets.properties(sheetId,title,gridProperties)'))).then(function (r) { tabs = {}; r.sheets.forEach(function (s) { tabs[s.properties.title] = { id: s.properties.sheetId, rows: (s.properties.gridProperties || {}).rowCount || 0, cols: (s.properties.gridProperties || {}).columnCount || 0 }; }); }); };
     return look().then(function () {
       var gone = names.filter(function (n) { return !tabs[n]; });
       if (!gone.length) return;
@@ -66,7 +66,12 @@ var Google = (function () {
       });
     }).then(function () {
       return call(at(id, '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&' + names.map(function (n) { return 'ranges=' + encodeURIComponent("'" + n + "'"); }).join('&')));
-    }).then(function (r) { var out = {}; names.forEach(function (n, i) { out[n] = Sync.fromCells(n, r.valueRanges[i].values); out[n].tab = tabs[n]; }); return out; });
+    }).then(function (r) { var out = {}; names.forEach(function (n, i) { out[n] = Sync.fromCells(n, r.valueRanges[i].values); out[n].tab = tabs[n]; });
+      // A newer version may keep something extra. Its column is added at the end of the tab.
+      var heads = [], wide = []; names.forEach(function (n) { (out[n].add || []).forEach(function (h) { heads.push({ range: "'" + n + "'!" + Sync.letter(h.at) + '1', values: [[h.label]] }); }); var need = Math.max.apply(null, out[n].at) + 1; if (out[n].add && out[n].add.length && need > tabs[n].cols) wide.push({ appendDimension: { sheetId: tabs[n].id, dimension: 'COLUMNS', length: need - tabs[n].cols } }); });
+      if (!heads.length) return out;
+      return (wide.length ? call(at(id, ':batchUpdate'), 'POST', { requests: wide }) : Promise.resolve()).then(function () { return call(at(id, '/values:batchUpdate'), 'POST', { valueInputOption: 'RAW', data: heads }); }).then(function () { return out; });
+    });
   }
   // Writes the given tabs. RAW keeps everything as plain text, so nothing typed can turn into a formula.
   function write(id, rows, seen) {
