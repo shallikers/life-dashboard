@@ -8,6 +8,7 @@ var Core = (function () {
   var STATUS = ['Booked', 'Caught it', 'Missed it', 'Cancelled'];
   var GROUPS = ['Food shopping', 'Eating out', 'Transport', 'Home', 'Health', 'Phones', 'Travel', 'Clothes', 'Fun', 'Fees', 'Rent', 'Bills', 'Family', 'Other'];
   var KINDS = ['Everyday', 'Regular', 'One-off', 'Paid ahead', 'Leave out', 'Ask me'];
+  var HOUSE = ['Rent', 'Agent fee', 'Tax held back', 'Mortgage interest', 'Mortgage repayment', 'Consent to let', 'Insurance', 'Repairs', 'Broadband', 'TV licence', 'Other cost'];
   var TABLES = {
     'People': { one: 'person', cols: [
       { key: 'id', label: 'Id', type: 'id' },
@@ -49,7 +50,8 @@ var Core = (function () {
       { key: 'currency', label: 'Currency', type: 'currency', need: true },
       { key: 'per', label: 'Every', type: 'choice', options: ['Day', 'Month', 'Year'], need: true },
       { key: 'from', label: 'From', type: 'date' },
-      { key: 'to', label: 'Until', type: 'date' }
+      { key: 'to', label: 'Until', type: 'date' },
+      { key: 'part', label: 'Part of', type: 'choice', late: true, options: ['', 'House'], empty: 'Nothing special', help: 'House puts it on the page for the house you let' }
     ] },
     'Flights': { one: 'flight', cols: [
       { key: 'id', label: 'Id', type: 'id' },
@@ -102,6 +104,64 @@ var Core = (function () {
       { key: 'visit', label: 'Visit from', type: 'date', need: true },
       { key: 'done', label: 'Done', type: 'date' }
     ] },
+    'Runs and Swims': { one: 'run or swim', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'date', label: 'Date', type: 'date', need: true },
+      { key: 'kind', label: 'Kind', type: 'choice', options: ['Run', 'Swim'], need: true },
+      { key: 'metres', label: 'Metres', type: 'number', need: true },
+      { key: 'seconds', label: 'Seconds', type: 'number' },
+      { key: 'heart', label: 'Average heart rate', type: 'number' }
+    ] },
+    'Segments': { one: 'segment', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'name', label: 'Name', type: 'text', need: true },
+      { key: 'metres', label: 'Metres', type: 'number' },
+      { key: 'start', label: 'Start line', type: 'text' },
+      { key: 'end', label: 'Finish line', type: 'text' }
+    ] },
+    'Segment Times': { one: 'segment time', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'segment', label: 'Segment', type: 'text', need: true },
+      { key: 'run', label: 'Run', type: 'text' },
+      { key: 'date', label: 'Date', type: 'date', need: true },
+      { key: 'seconds', label: 'Seconds', type: 'number', need: true }
+    ] },
+    'Daily': { one: 'day', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'date', label: 'Date', type: 'date', need: true },
+      { key: 'steps', label: 'Steps', type: 'number' },
+      { key: 'sleep', label: 'Hours slept', type: 'number' },
+      { key: 'rest', label: 'Resting heart rate', type: 'number' },
+      { key: 'vo2', label: 'VO2 max', type: 'number' }
+    ] },
+    'House': { one: 'house payment', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'date', label: 'Date', type: 'date', need: true },
+      { key: 'kind', label: 'What', type: 'choice', options: HOUSE, need: true },
+      { key: 'amount', label: 'Amount', type: 'number', need: true, help: 'The rent before anything is taken off it' },
+      { key: 'note', label: 'Note', type: 'text' }
+    ] },
+    'Pay and Interest': { one: 'payment to you', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'date', label: 'Date', type: 'date', need: true },
+      { key: 'kind', label: 'What', type: 'choice', options: ['Pay', 'Savings interest', 'Dividends', 'Other'], need: true },
+      { key: 'amount', label: 'Amount before tax', type: 'number', need: true },
+      { key: 'tax', label: 'Tax taken', type: 'number' },
+      { key: 'note', label: 'Note', type: 'text' }
+    ] },
+    'Days Worked': { one: 'day worked', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'date', label: 'Date', type: 'date', need: true },
+      { key: 'note', label: 'Note', type: 'text' }
+    ] },
+    'Key Dates': { one: 'date', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'name', label: 'What', type: 'text', need: true },
+      { key: 'date', label: 'Date', type: 'date', need: true },
+      { key: 'area', label: 'About', type: 'choice', options: ['House', 'Tax', 'Other'], need: true },
+      { key: 'again', label: 'Comes round again', type: 'choice', options: ['Every year', 'No'], need: true },
+      { key: 'note', label: 'Note', type: 'text' }
+    ] },
     'Settings': { one: 'setting', cols: [
       { key: 'id', label: 'Setting', type: 'id' },
       { key: 'value', label: 'Value', type: 'text' }
@@ -119,7 +179,14 @@ var Core = (function () {
     { key: 'budget', group: 'Budget', label: 'Use the budget', type: 'yesno', def: 'Yes' },
     { key: 'statementsFrom', group: 'Budget', label: 'First month of statements', type: 'month', def: '2027-01' },
     { key: 'setup', group: 'Budget', label: 'Set-up budget for one-offs', type: 'number', def: '' },
-    { key: 'spouse', group: 'Budget', label: 'Claim the tax allowance for a husband or wife', type: 'yesno', def: 'No', only: 'tax' }
+    { key: 'spouse', group: 'Budget', label: 'Claim the tax allowance for a husband or wife', type: 'yesno', def: 'No', only: 'tax' },
+    { key: 'workMost', group: 'Budget', label: 'Most days to work in your home country in a tax year', type: 'number', def: '' },
+    { key: 'fitness', group: 'Fitness', label: 'Show the fitness page', type: 'yesno', def: 'No' },
+    { key: 'stepsAim', group: 'Fitness', label: 'Steps a day', type: 'number', def: '10000' },
+    { key: 'runsAim', group: 'Fitness', label: 'Runs a week', type: 'number', def: '' },
+    { key: 'runKmAim', group: 'Fitness', label: 'Kilometres run a week', type: 'number', def: '' },
+    { key: 'swimsAim', group: 'Fitness', label: 'Swims a week', type: 'number', def: '' },
+    { key: 'swimMAim', group: 'Fitness', label: 'Metres swum a week', type: 'number', def: '' }
   ];
   // Rules that belong to one country. Tax: Thai Revenue Department rates as set out by PwC, reviewed 24 August 2026.
   var RULES = {
@@ -371,6 +438,84 @@ var Core = (function () {
     return Object.keys(seen).sort().slice(-(most || 12)).map(function (m) { var x = spend(s, m, today); return { month: m, perDay: x.perDay, there: x.there, daily: x.daily, trial: x.trial, complete: x.complete }; });
   }
 
+  // ---- Running, swimming and steps ----
+  function sum(l, f) { return l.reduce(function (x, r) { return x + (Number(f(r)) || 0); }, 0); }
+  function monday(n) { return n - (weekday(n) + 6) % 7; }
+  // Each sport is scored by itself, and needs both the number of sessions and the distance.
+  function weeks(s, today, count) {
+    var aim = { runs: Number(setting(s, 'runsAim')) || 0, runM: (Number(setting(s, 'runKmAim')) || 0) * 1000, swims: Number(setting(s, 'swimsAim')) || 0, swimM: Number(setting(s, 'swimMAim')) || 0 }, by = {};
+    (s['Runs and Swims'] || []).forEach(function (r) { var d = num(r.date); if (d === null || d > today) return; d = monday(d); (by[d] = by[d] || []).push(r); });
+    var one = function (a) {
+      var l = by[a] || [], of = function (k) { return l.filter(function (r) { return r.kind === k; }); }, w = { from: a, runs: of('Run').length, runM: sum(of('Run'), function (r) { return r.metres; }), swims: of('Swim').length, swimM: sum(of('Swim'), function (r) { return r.metres; }) };
+      w.run = !!(aim.runs || aim.runM) && w.runs >= aim.runs && w.runM >= aim.runM; w.swim = !!(aim.swims || aim.swimM) && w.swims >= aim.swims && w.swimM >= aim.swimM; return w;
+    };
+    var now = monday(today), list = [], i; for (i = (count || 12) - 1; i >= 0; i--) list.push(one(now - 7 * i));
+    // This week only ever adds to a run of weeks. It can't end one until it's over.
+    var row = function (k) { var n = one(now)[k] ? 1 : 0, a = now - 7; while (one(a)[k]) { n++; a -= 7; } return n; };
+    return { aim: aim, list: list, inRow: { run: row('run'), swim: row('swim') }, hit: { run: list.filter(function (w) { return w.run; }).length, swim: list.filter(function (w) { return w.swim; }).length } };
+  }
+  // Steps for a year. Today isn't finished, so it isn't counted yet.
+  function steps(s, today, year) {
+    var a = num(year + '-01-01'), b = num(year + '-12-31'), aim = Number(setting(s, 'stepsAim')) || 0, l = (s.Daily || []).filter(function (r) { var d = num(r.date); return d !== null && d >= a && d <= b && d < today && Number(r.steps) > 0; });
+    if (!l.length) return null;
+    var tot = sum(l, function (r) { return r.steps; }), near = l.filter(function (r) { return num(r.date) >= today - 30; }), left = Math.max(0, b - Math.max(today, a) + 1), pace = near.length ? sum(near, function (r) { return r.steps; }) / near.length : tot / l.length;
+    return { days: l.length, average: tot / l.length, aim: aim, left: left, heading: left ? (tot + pace * left) / (l.length + left) : tot / l.length, need: left && aim ? Math.max(0, (aim * (l.length + left) - tot) / left) : null };
+  }
+  function fitMonths(s, today, year) {
+    var out = [], m = year + '-01', i;
+    for (i = 0; i < 12; i++, m = nextMonth(m)) {
+      if (num(m + '-01') > today) break;
+      var hit = function (r) { return String(r.date).slice(0, 7) === m; }, l = (s['Runs and Swims'] || []).filter(hit).sort(function (x, y) { return x.date < y.date ? 1 : -1; }), d = (s.Daily || []).filter(hit);
+      var run = l.filter(function (r) { return r.kind === 'Run'; }), swim = l.filter(function (r) { return r.kind === 'Swim'; }), avg = function (k) { var h = d.filter(function (r) { return Number(r[k]) > 0 && (k !== 'steps' || num(r.date) < today); }); return h.length ? sum(h, function (r) { return r[k]; }) / h.length : null; };
+      out.push({ month: m, list: l, runs: run.length, runM: sum(run, function (r) { return r.metres; }), runS: sum(run, function (r) { return r.seconds; }), swims: swim.length, swimM: sum(swim, function (r) { return r.metres; }), swimS: sum(swim, function (r) { return r.seconds; }), steps: avg('steps'), sleep: avg('sleep'), rest: avg('rest'), vo2: avg('vo2') });
+    }
+    return out;
+  }
+  function segments(s) {
+    return (s.Segments || []).map(function (g) {
+      var l = (s['Segment Times'] || []).filter(function (t) { return t.segment === g.id && Number(t.seconds) > 0; }).sort(function (a, b) { return a.date < b.date ? -1 : a.date > b.date ? 1 : 0; }), best = l.reduce(function (b, t) { return !b || Number(t.seconds) < Number(b.seconds) ? t : b; }, null);
+      return { id: g.id, name: g.name, metres: Number(g.metres) || 0, count: l.length, best: best, last: l[l.length - 1] || null, list: l };
+    });
+  }
+
+  // ---- Home: the tax year, the house, and tax already taken ----
+  // In the UK the tax year runs from 6 April to 5 April. Elsewhere this uses the calendar year.
+  function homeYear(s, n) {
+    var y = +iso(n).slice(0, 4), uk = same(setting(s, 'home'), 'United Kingdom'); if (uk && n < num(y + '-04-06')) y--;
+    return uk ? { year: y, from: num(y + '-04-06'), to: num(y + 1 + '-04-05'), name: y + ' to ' + (y + 1) } : { year: y, from: num(y + '-01-01'), to: num(y + '-12-31'), name: String(y) };
+  }
+  function within(l, y) { return (l || []).filter(function (r) { var d = num(r.date); return d !== null && d >= y.from && d <= y.to; }); }
+  function house(s, y) {
+    var l = within(s.House, y), by = {}; l.forEach(function (r) { by[r.kind] = (by[r.kind] || 0) + (Number(r.amount) || 0); });
+    var rent = by.Rent || 0, held = by['Tax held back'] || 0, costs = sum(l.filter(function (r) { return r.kind !== 'Rent' && r.kind !== 'Tax held back'; }), function (r) { return r.amount; });
+    return { list: l, by: by, rent: rent, held: held, costs: costs, left: rent - held - costs };
+  }
+  // The usual month, from the budget lines marked as part of the house. A month when everything has started.
+  function housePlan(s, today) {
+    var l = (s['Budget Lines'] || []).filter(function (x) { return x.part === 'House'; }); if (!l.length) return null;
+    var m = l.reduce(function (x, r) { var f = String(r.from || '').slice(0, 7); return f > x ? f : x; }, iso(today).slice(0, 7)), day = num(m + '-01'), ids = l.map(function (x) { return x.id; });
+    if (l.some(function (r) { return num(r.from) !== null && num(r.from) > day; })) m = nextMonth(m);
+    var rows = plan(s, m).rows.filter(function (r) { return ids.indexOf(r.id) >= 0; }); return { month: m, rows: rows, total: sum(rows, function (r) { return r.home; }) };
+  }
+  function homeTax(s, y) {
+    var h = house(s, y), l = within(s['Pay and Interest'], y), kinds = ['Pay', 'Savings interest', 'Dividends', 'Other'].map(function (k) { var m = l.filter(function (r) { return r.kind === k; }); return { name: k, count: m.length, amount: sum(m, function (r) { return r.amount; }), tax: sum(m, function (r) { return r.tax; }) }; });
+    if (h.rent || h.held) kinds.splice(1, 0, { name: 'Rent', count: h.list.filter(function (r) { return r.kind === 'Rent'; }).length, amount: h.rent, tax: h.held });
+    kinds = kinds.filter(function (k) { return k.count; });
+    return { list: l, kinds: kinds, amount: sum(kinds, function (k) { return k.amount; }), tax: sum(kinds, function (k) { return k.tax; }) };
+  }
+  function worked(s, y) { return within(s['Days Worked'], y).length; }
+  function keyDates(s, today, areas) {
+    return (s['Key Dates'] || []).filter(function (r) { return num(r.date) !== null && (!areas || areas.indexOf(r.area) >= 0); }).map(function (r) { return { row: r, date: num(r.date), days: num(r.date) - today }; }).sort(function (a, b) { return a.date - b.date; });
+  }
+  // The same day next year. 29 February becomes the 28th.
+  function yearOn(d) { var y = +d.slice(0, 4) + 1, n = num(y + d.slice(4)); return iso(n === null ? num(y + '-02-28') : n); }
+
+  // ---- For the accountant: where somebody was each day between two dates ----
+  function daysIn(s, id, a, b) {
+    var p = person(s, id), ls = legs(s, id), by = {}, air = 0; for (var n = a; n <= b; n++) { var at = placeFrom(p.start, ls, n); if (at === null) air++; else by[at] = (by[at] || 0) + 1; }
+    return { list: Object.keys(by).map(function (k) { return { country: k, days: by[k] }; }).sort(function (x, y) { return y.days - x.days; }), air: air, all: b - a + 1 };
+  }
+
   // ---- Tax where you live ----
   function taxOn(rule, income, spouse) {
     var work = Math.min(income * rule.work, rule.workMost), own = rule.self, both = spouse ? rule.spouse : 0, taxed = Math.max(0, income - work - own - both), low = 0, tax = 0;
@@ -460,6 +605,6 @@ var Core = (function () {
   }
 
   return { TABLES: TABLES, SETTINGS: SETTINGS, STATUS: STATUS, num: num, iso: iso, weekday: weekday, monthDays: monthDays, nextMonth: nextMonth, same: same, yes: yes,
-    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
+    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

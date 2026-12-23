@@ -59,7 +59,7 @@ with sync_playwright() as pw:
     a=person(b,390,844,False); a.screenshot(path=OUT+'/welcome.png'); ok('offers a Google sheet from the start page',a.locator('text=already have a sheet').count()==1)
     a.click('text=Try it with'); a.screenshot(path=OUT+'/demo-phone.png',full_page=True); wide(a,'demo')
     ok('demo asks about a flight',a.locator('.ask').count()==1); a.click('.ask >> text="Yes"'); a.wait_for_timeout(100); a.reload(); a.wait_for_selector('nav'); ok('kept after a reload',a.locator('.ask').count()==0)
-    for t in ['Trips','Budget','Set up']: a.click('nav >> text='+t); wide(a,t)
+    for t in ['Trips','Budget','Fitness','Set up']: a.click('nav >> text='+t); wide(a,t)
     a.click('nav >> text=Budget'); a.screenshot(path=OUT+'/demo-budget.png',full_page=True)
     ok('asks about the new regular payment',a.locator('text=Is this new regular payment yours').count()==1); a.click('text="Yes, it’s mine"'); a.wait_for_timeout(80); ok('and stops once answered',a.locator('text=Is this new regular payment yours').count()==0)
     big=lambda:a.locator('section .big').first.inner_text(); was=big(); a.click('button[data-kind="Everyday"] >> nth=0'); a.wait_for_timeout(80); ok('an everyday payment changes the daily figure',big()!=was)
@@ -72,10 +72,10 @@ with sync_playwright() as pw:
     with a.expect_file_chooser() as f: a.click('button >> text=Load a copy')
     f.value.set_files(OUT+'/copy.json'); a.wait_for_selector('text=Copy loaded'); ok('copy loads back',a.locator('h1').inner_text()!='Set up')
     # one person sets up and makes the sheet
-    s=person(b,1200,900); s.click('text=Start with my own'); s.screenshot(path=OUT+'/setup.png',full_page=True); ok('other pages wait for a person',s.locator('nav button[disabled]').count()==3)
+    s=person(b,1200,900); s.click('text=Start with my own'); s.screenshot(path=OUT+'/setup.png',full_page=True); ok('other pages wait for a person',s.locator('nav button[disabled]').count()==4)
     add2=lambda p,n:(p.click('text="Add a person"'),p.fill('#r-name',n),p.click('form[data-t=People] >> text=Save'),p.wait_for_timeout(150))
     add2(s,'Ana'); add2(s,'=Jo'); s.click('text=Connect a Google Sheet'); s.wait_for_selector('text=Matched your sheet'); 
-    ok('tabs made and filled',len(sheet['tabs'])==12 and sheet['tabs']['People']['cells'][2][1]=='=Jo' and sheet['tabs']['Notes']['cells']==[['mine']])
+    ok('tabs made and filled',len(sheet['tabs'])==20 and sheet['tabs']['People']['cells'][2][1]=='=Jo' and sheet['tabs']['Notes']['cells']==[['mine']])
     # the other person joins on a phone
     j=person(b,390,844); j.click('text=I already have a sheet'); j.wait_for_selector('text=Matched your sheet'); ok('second person sees the same',j.evaluate("JSON.parse(localStorage['life-dashboard-1']).data.People.length")==2)
     fl={'f-leave':'2027-02-10','f-arrive':'2027-02-10','f-from':'United Kingdom','f-to':'Thailand','f-flight':'AA1'}
@@ -96,6 +96,15 @@ with sync_playwright() as pw:
     s.click('nav >> text=Set up'); s.locator('button[data-open=People]').first.click(); s.fill('#r-extend','30'); s.click('form[data-t=People] >> text=Save'); s.wait_for_timeout(500); ok('the new column is used',ppl['cells'][1][9]=='30')
     s.click('button[data-set=Tracking]'); s.select_option('#s-me',label='Ana'); s.click('form[data-form=settings] >> text=Save'); s.wait_for_timeout(500); ok('one group of settings saves without touching the rest',any(r[0]=='me' and r[1] for r in sheet['tabs']['Settings']['cells']) and any(r[:2]==['live','Thailand'] for r in sheet['tabs']['Settings']['cells']))
     s.click('button[data-set=Money]'); s.fill('#s-rate','0'); s.click('form[data-form=settings] >> text=Save'); s.wait_for_timeout(100); ok('a bad rate is refused and stays on screen','above 0' in s.locator('.err').first.inner_text() and s.input_value('#s-rate')=='0'); s.click('form[data-form=settings] >> text=Cancel')
+    # the page for the house and tax at home
+    s.click('nav button[data-go=home]'); s.click('button[data-open=House][data-id=new]'); s.fill('#r-date','2027-02-05'); s.fill('#r-amount','900'); s.click('form[data-t=House] >> text=Save'); s.wait_for_timeout(400)
+    s.click('button[data-open=House][data-id=new]'); s.fill('#r-date','2027-02-05'); s.select_option('#r-kind','Tax held back'); s.fill('#r-amount','162'); s.click('form[data-t=House] >> text=Save'); s.wait_for_timeout(400); ok('rent and tax held back add up and feed the tax record','£738' in s.locator('#house').inner_text() and '£162' in s.locator('#hometax table').inner_text())
+    s.click('button[data-open="Pay and Interest"][data-id=new]'); s.fill('#r-date','2027-02-28'); s.fill('#r-amount','1000'); s.fill('#r-tax','200.50'); s.click('form[data-t="Pay and Interest"] >> text=Save'); s.wait_for_timeout(400); ok('pay joins it','£362.50' in s.locator('#hometax tfoot').inner_text())
+    s.click('button[data-open="Key Dates"][data-id=new]'); s.fill('#r-name','Insurance'); s.fill('#r-date','2027-02-18'); s.click('form[data-t="Key Dates"] >> text=Save'); s.wait_for_timeout(400); s.click('button[data-did]'); s.click('button[data-did]'); s.wait_for_timeout(400); ok('a yearly date moves on a year when it is done',any('2028-02-18' in r for r in sheet['tabs']['Key Dates']['cells']))
+    s.click('text=Open the pack'); s.wait_for_timeout(100); ok('the pack opens','Flights behind those days' in s.locator('main').inner_text()); s.click('[data-pack="2027"]') if s.locator('[data-pack="2027"]').count() else None
+    with s.expect_download() as d: s.click('text=Download every payment')
+    d.value.save_as(OUT+'/pay.csv'); t=open(OUT+'/pay.csv',encoding='utf-8-sig').read(); ok('the payment list has the rent and pay in it','Rent,900' in t and 'Pay,1000,GBP,200.50' in t)
+    s.click('nav >> text=Set up'); s.click('button[data-set=Fitness]'); s.select_option('#s-fitness','Yes'); s.fill('#s-runsAim','3'); s.click('form[data-form=settings] >> text=Save'); s.wait_for_timeout(400); ok('the fitness page can be turned on',s.locator('nav >> text=Fitness').count()==1)
     s.click('nav >> text=Now'); s.screenshot(path=OUT+'/linked.png',full_page=True)
     print('page errors:',errs); b.close()
 sys.exit(1 if errs else 0)
