@@ -1,0 +1,21 @@
+// Made-up people for trying the app. Dates move with today, so there is always something to see.
+function demoData(today) {
+  var d = function (n) { return Core.iso(today + n); }, m = d(0).slice(0, 7), last = Core.iso(Core.num(m + '-01') - 1).slice(0, 7), before = Core.iso(Core.num(last + '-01') - 1).slice(0, 7), y = +d(0).slice(0, 4);
+  var CA = 'Canada', VN = 'Vietnam', JP = 'Japan', line = function (id, name, where, amount, currency, per) { return { id: id, name: name, where: where, amount: String(amount), currency: currency, per: per, from: '', to: '' }; };
+  return {
+    Settings: [['home', CA], ['live', VN], ['first', d(-120)], ['homeMoney', 'CAD'], ['liveMoney', 'VND'], ['rate', '18500'], ['budget', 'Yes'], ['statementsFrom', before], ['warn', '14']].map(function (x) { return { id: x[0], value: x[1] }; }),
+    People: [{ id: 'alex', name: 'Alex', start: CA, stay: '90', leaveBy: '', report: 'No', reportBy: '', leaveFor: '', reportFor: '' }, { id: 'priya', name: 'Priya', start: CA, stay: '90', leaveBy: '', report: 'No', reportBy: '', leaveFor: '', reportFor: '' }],
+    Limits: [{ id: 'l1', person: 'alex', country: CA, from: y + '-01-01', to: y + '-12-31', kind: 'No more than', days: '182', count: 'Every day' }, { id: 'l2', person: 'priya', country: VN, from: y + '-01-01', to: y + '-12-31', kind: 'At least', days: '30', count: 'Every day' }],
+    Accounts: [{ id: 'maple', name: 'Maple Bank', owner: 'alex', where: 'Outside', currency: 'CAD', statements: 'Every month', due: '1' }, { id: 'lotus', name: 'Lotus Card', owner: '', where: 'Inside', currency: 'VND', statements: 'Every month', due: '1' }],
+    'Budget Lines': [line('b1', 'Day to day', 'Inside', 900000, 'VND', 'Day'), line('b2', 'Flat', 'Inside', 14000000, 'VND', 'Month'), line('b3', 'Storage unit', 'Outside', 120, 'CAD', 'Month'), line('b4', 'Health cover', 'Outside', 2400, 'CAD', 'Year')],
+    Flights: [
+      { id: 'f1', leave: d(-60), arrive: d(-59), from: CA, to: VN, people: 'alex, priya', flight: 'MP 101', status: 'Caught it' },
+      { id: 'f2', leave: d(-9), arrive: d(-9), from: VN, to: JP, people: 'priya', flight: 'MP 220', status: 'Caught it' },
+      { id: 'f3', leave: d(-1), arrive: d(-1), from: JP, to: VN, people: 'priya', flight: 'MP 221', status: 'Booked' },
+      { id: 'f4', leave: d(24), arrive: d(24), from: VN, to: JP, people: 'alex, priya', flight: 'MP 224', status: 'Booked' },
+      { id: 'f5', leave: d(38), arrive: d(38), from: JP, to: VN, people: 'alex, priya', flight: 'MP 225', status: 'Booked' }],
+    Statements: [{ id: 's1', account: 'maple', month: before, added: d(-30) }, { id: 's2', account: 'lotus', month: before, added: d(-30) }, { id: 's3', account: 'maple', month: last, added: d(-1) }],
+    Cash: [{ id: 'c1', date: d(-30), amount: '6000000', account: 'lotus', spread: '' }, { id: 'c2', date: d(-18), amount: '6000000', account: 'lotus', spread: '' }, { id: 'c3', date: d(-7), amount: '6000000', account: 'lotus', spread: '' }]
+  };
+}
+if (typeof module !== 'undefined') module.exports = demoData;

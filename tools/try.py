@@ -1,0 +1,91 @@
+"""Uses the app as two people would, on a PC and a phone, against a stand-in Google. Needs Playwright and Chrome."""
+import sys,json,re,threading,http.server,functools,urllib.parse,os
+from playwright.sync_api import sync_playwright
+ROOT=os.path.join(os.path.dirname(__file__),'..'); OUT=sys.argv[1]
+class H(http.server.SimpleHTTPRequestHandler):
+    def log_message(self,*a): pass
+srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(H,directory=os.path.join(ROOT,'docs'))); threading.Thread(target=srv.serve_forever,daemon=True).start()
+URL=f'http://127.0.0.1:{srv.server_port}/'
+sheet={'tabs':{'Notes':{'id':0,'rows':100,'cells':[['mine']]}},'calls':0,'deny':False}
+def col(s):
+    n=0
+    for c in s: n=n*26+ord(c)-64
+    return n-1
+def put(rng,vals):
+    m=re.match(r"'(.+)'!([A-Z]+)(\d+)",rng); t=sheet['tabs'][m[1]]; c0=col(m[2]); r0=int(m[3])-1
+    assert r0+len(vals)<=t['rows'],'past the end of the sheet'
+    for i,row in enumerate(vals):
+        while len(t['cells'])<=r0+i: t['cells'].append([])
+        line=t['cells'][r0+i]
+        for j,v in enumerate(row):
+            while len(line)<=c0+j: line.append('')
+            line[c0+j]=v
+def google(route):
+    q=route.request; u=urllib.parse.urlparse(q.url); sheet['calls']+=1
+    cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}
+    if q.method=='OPTIONS': return route.fulfill(status=200,headers=cors)
+    if sheet['deny']: return route.fulfill(status=403,headers=cors,body='{}')
+    assert q.headers.get('authorization')=='Bearer PASS'
+    b=q.post_data_json if q.method=='POST' else None; r={}
+    if u.path.endswith('/values:batchGet'):
+        names=[x.strip("'") for x in urllib.parse.parse_qs(u.query)['ranges']]; r={'valueRanges':[{'values':json.loads(json.dumps(sheet['tabs'][n]['cells']))} for n in names]}
+    elif u.path.endswith('/values:batchUpdate'):
+        assert b['valueInputOption']=='RAW'
+        for d in b['data']: put(d['range'],d['values'])
+    elif u.path.endswith(':batchUpdate'):
+        for x in b['requests']:
+            if 'addSheet' in x: p=x['addSheet']['properties']; sheet['tabs'][p['title']]={'id':len(sheet['tabs']),'rows':p['gridProperties']['rowCount'],'cells':[]}
+            else: a=x['appendDimension']; next(t for t in sheet['tabs'].values() if t['id']==a['sheetId'])['rows']+=a['length']
+    else: r={'sheets':[{'properties':{'sheetId':t['id'],'title':n,'gridProperties':{'rowCount':t['rows']}}} for n,t in sheet['tabs'].items()]}
+    route.fulfill(status=200,headers=cors,content_type='application/json',body=json.dumps(r))
+GSI="window.google=window.google||{};google.accounts={oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:c=>({requestAccessToken:()=>{if(c.scope!=='https://www.googleapis.com/auth/drive.file')throw 0;setTimeout(()=>c.callback({access_token:'PASS',expires_in:3600}),30)}})}};"
+PICK="window.gapi={load:(n,f)=>f()};const V=function(){};['setMode','setOwnedByMe','setLabel'].forEach(k=>V.prototype[k]=function(){return this});const B=function(){};['addView','setOAuthToken','setDeveloperKey','setAppId','setTitle'].forEach(k=>B.prototype[k]=function(){return this});B.prototype.setCallback=function(f){this.f=f;return this};B.prototype.build=function(){return{setVisible:()=>this.f({action:'picked',docs:[{id:'SHEET',name:'Life Dashboard'}]})}};google.picker={DocsView:V,PickerBuilder:B,ViewId:{},DocsViewMode:{},Action:{PICKED:'picked',CANCEL:'cancel'}};"
+errs=[]
+def person(b,w,h,linked=True):
+    c=b.new_context(viewport={'width':w,'height':h},service_workers='block'); p=c.new_page(); p.on('pageerror',lambda e:errs.append(str(e))); p.on('console',lambda m:m.type=='error' and '403' not in m.text and errs.append(m.text)); p.on('dialog',lambda d:errs.append('dialog'))
+    p.route('https://accounts.google.com/gsi/client',lambda r:r.fulfill(content_type='text/javascript',body=GSI)); p.route('https://apis.google.com/js/api.js',lambda r:r.fulfill(content_type='text/javascript',body=PICK)); p.route('https://sheets.googleapis.com/**',google)
+    if linked: p.route('**/app.js*',lambda r:r.fulfill(content_type='text/javascript',body=open(os.path.join(ROOT,'docs/app.js')).read().replace("clientId: '', apiKey: '', project: ''","clientId: 'x', apiKey: 'y', project: 'z'")))
+    p.goto(URL); p.wait_for_selector('h1'); return p
+def ok(name,x):
+    print('ok  ' if x else 'FAIL',name); 
+    if not x: errs.append(name)
+def wide(p,name): ok(name+' fits the width',p.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+def add(p,tab,btn,vals):
+    p.click(f'nav >> text={tab}'); p.click(f'text="{btn}"')
+    for k,v in vals.items(): (p.select_option if k.startswith('=') else p.fill)('#'+k.lstrip('='),v)
+    p.click('form.item[data-t] >> text=Save' if tab!='Trips' else 'form[data-form=flight] >> text=Save'); p.wait_for_timeout(150)
+with sync_playwright() as pw:
+    b=pw.chromium.launch(executable_path=os.environ.get('CHROME','/usr/bin/google-chrome'),args=['--no-sandbox'])
+    a=person(b,390,844,False); a.screenshot(path=OUT+'/welcome.png'); ok('no Google buttons before it is registered',a.locator('text=already have a sheet').count()==0)
+    a.click('text=Try it with'); a.screenshot(path=OUT+'/demo-phone.png',full_page=True); wide(a,'demo')
+    ok('demo asks about a flight',a.locator('.ask').count()==1); a.click('.ask >> text="Yes"'); a.wait_for_timeout(100); a.reload(); a.wait_for_selector('nav'); ok('kept after a reload',a.locator('.ask').count()==0)
+    for t in ['Trips','Budget','Set up']: a.click('nav >> text='+t); wide(a,t)
+    a.click('nav >> text=Budget'); a.screenshot(path=OUT+'/demo-budget.png',full_page=True)
+    a.click('nav >> text=Set up'); 
+    with a.expect_download() as d: a.click('button >> text=Save a copy')
+    d.value.save_as(OUT+'/copy.json'); a.click('button >> text=Start again'); a.click('text=Tap again to remove'); ok('start again',a.locator('text=Try it with').count()==1)
+    a.click('text=Start with my own'); 
+    with a.expect_file_chooser() as f: a.click('button >> text=Load a copy')
+    f.value.set_files(OUT+'/copy.json'); a.wait_for_selector('text=Copy loaded'); ok('copy loads back',a.locator('h1').inner_text()!='Set up')
+    # one person sets up and makes the sheet
+    s=person(b,1200,900); s.click('text=Start with my own'); s.screenshot(path=OUT+'/setup.png',full_page=True); ok('other pages wait for a person',s.locator('nav button[disabled]').count()==3)
+    add2=lambda p,n:(p.click('text="Add a person"'),p.fill('#r-name',n),p.click('form[data-t=People] >> text=Save'),p.wait_for_timeout(150))
+    add2(s,'Ana'); add2(s,'=Jo'); s.click('text=Connect a Google Sheet'); s.wait_for_selector('text=Matched your sheet'); 
+    ok('tabs made and filled',len(sheet['tabs'])==9 and sheet['tabs']['People']['cells'][2][1]=='=Jo' and sheet['tabs']['Notes']['cells']==[['mine']])
+    # the other person joins on a phone
+    j=person(b,390,844); j.click('text=I already have a sheet'); j.wait_for_selector('text=Matched your sheet'); ok('second person sees the same',j.evaluate("JSON.parse(localStorage['life-dashboard-1']).data.People.length")==2)
+    fl={'f-leave':'2027-02-10','f-arrive':'2027-02-10','f-from':'United Kingdom','f-to':'Thailand','f-flight':'AA1'}
+    add(s,'Trips','Add a flight',fl); s.wait_for_timeout(400); add(j,'Trips','Add a flight',{**fl,'f-flight':'BB2','f-leave':'2027-03-10','f-arrive':'2027-03-10','f-from':'Thailand','f-to':'Japan'}); j.wait_for_timeout(400)
+    s.click('text=Check now'); s.wait_for_timeout(500); got=lambda p:sorted(x['flight'] for x in p.evaluate("JSON.parse(localStorage['life-dashboard-1']).data.Flights")); ok('both flights on both devices',got(s)==got(j)==['AA1','BB2'])
+    # both change the same flight, one while signed out
+    def change(p,n,v): p.click('nav >> text=Trips'); p.locator('.list > div',has_text=n).locator('text=Change').click(); p.fill('#f-flight',v); p.click('form[data-form=flight] >> text=Save'); p.wait_for_timeout(400)
+    j.reload(); j.wait_for_selector('nav'); change(j,'AA1','JO9'); ok('waits when signed out','1 change not sent' in j.locator('.link').inner_text()); j.screenshot(path=OUT+'/waiting.png')
+    change(s,'AA1','SAM7'); before=json.dumps(sheet['tabs']['Flights']); j.click('text=Send now'); j.wait_for_selector('text=Changed in two places'); j.screenshot(path=OUT+'/clash.png'); wide(j,'clash'); ok('a clash shows what differs','JO9' in j.locator('.item').first.inner_text() and 'SAM7' in j.locator('.item').first.inner_text()); ok('nothing written while it is undecided',before==json.dumps(sheet['tabs']['Flights']))
+    j.click('text=Keep this device’s'); j.wait_for_timeout(500); s.click('text=Check now'); s.wait_for_timeout(500); ok('the choice reaches both',got(s)==got(j)==['BB2','JO9'])
+    # typed straight into the sheet, as Claude does
+    sheet['tabs']['Cash']['cells'].append(['','2027-02-12','17000']); s.click('text=Check now'); s.wait_for_timeout(500); ok('a row typed in the sheet arrives',s.evaluate("JSON.parse(localStorage['life-dashboard-1']).data.Cash.length")==1 and sheet['tabs']['Cash']['cells'][1][0]!='')
+    sheet['deny']=True; add(s,'Trips','Add a flight',{**fl,'f-flight':'CC3','f-leave':'2027-04-10','f-arrive':'2027-04-10'}); s.wait_for_timeout(400); ok('a refusal is explained and nothing is lost','can’t open that sheet' in s.locator('.err').first.inner_text() and 'CC3' in got(s)); sheet['deny']=False
+    s.click('text=Send now'); s.wait_for_timeout(500); ok('sent afterwards',any('CC3' in r for r in sheet['tabs']['Flights']['cells']))
+    s.click('nav >> text=Now'); s.screenshot(path=OUT+'/linked.png',full_page=True)
+    print('page errors:',errs); b.close()
+sys.exit(1 if errs else 0)
