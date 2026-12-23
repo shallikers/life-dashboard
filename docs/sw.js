@@ -1,5 +1,5 @@
 // Keeps a copy of the app so it opens offline. The network comes first, so a new version is used as soon as it's published.
-var NAME = 'life-dashboard-0.5.0', FILES = ['./', 'style.css?v=0.5.0', 'app.js?v=0.5.0', 'figtree.woff2', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
+var NAME = 'life-dashboard-0.5.1', FILES = ['./', 'style.css?v=0.5.1', 'app.js?v=0.5.1', 'figtree.woff2', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(NAME).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) { e.waitUntil(caches.keys().then(function (k) { return Promise.all(k.filter(function (n) { return n.indexOf('life-dashboard-') === 0 && n !== NAME; }).map(function (n) { return caches.delete(n); })); }).then(function () { return self.clients.claim(); })); });
 self.addEventListener('fetch', function (e) {
