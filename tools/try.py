@@ -56,7 +56,7 @@ def add(p,tab,btn,vals):
     p.click('form.item[data-t] >> text=Save' if tab!='Trips' else 'form[data-form=flight] >> text=Save'); p.wait_for_timeout(150)
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path=os.environ.get('CHROME','/usr/bin/google-chrome'),args=['--no-sandbox'])
-    a=person(b,390,844,False); a.screenshot(path=OUT+'/welcome.png'); ok('no Google buttons before it is registered',a.locator('text=already have a sheet').count()==0)
+    a=person(b,390,844,False); a.screenshot(path=OUT+'/welcome.png'); ok('offers a Google sheet from the start page',a.locator('text=already have a sheet').count()==1)
     a.click('text=Try it with'); a.screenshot(path=OUT+'/demo-phone.png',full_page=True); wide(a,'demo')
     ok('demo asks about a flight',a.locator('.ask').count()==1); a.click('.ask >> text="Yes"'); a.wait_for_timeout(100); a.reload(); a.wait_for_selector('nav'); ok('kept after a reload',a.locator('.ask').count()==0)
     for t in ['Trips','Budget','Set up']: a.click('nav >> text='+t); wide(a,t)

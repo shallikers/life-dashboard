@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.3.2';
+var VERSION = '0.3.3';
 // Rules for days, visa dates, limits, statements and the plan.
 // Pure functions: no Google, no screen, no clock. Shared by the page and the tests.
 var Core = (function () {
@@ -608,7 +608,9 @@ if (typeof module !== 'undefined') module.exports = demoData;
   function unsent() { return D && D.sheet ? Object.keys(Core.TABLES).reduce(function (n, t) { return n + Sync.changes(t, D.base[t], S[t]); }, 0) : 0; }
 
   // ---- The Google Sheet ----
-  function fail(e) { busy = false; note = e && e.message || 'Something went wrong. Nothing was lost.'; draw(); }
+  function fail(e) { busy = false; note = e && e.message || 'Something went wrong. Nothing was lost.'; draw(); seeNote(); }
+  // Messages sit at the top, so bring one into view when it appears.
+  function seeNote() { var n = document.querySelector('#app .err[role=alert]'); $('say').textContent = ''; if (n) n.scrollIntoView({ block: 'center' }); }
   function sync() {
     if (busy || !D.sheet) return Promise.resolve();
     busy = true; note = ''; draw();
@@ -637,12 +639,12 @@ if (typeof module !== 'undefined') module.exports = demoData;
     clashes.splice(i, 1); keepIt(); draw(); if (!clashes.length) sync();
   }
   function connect(how) {
-    note = ''; Google[how]().then(function (f) {
+    note = ''; say('Opening Google…'); Google[how]().then(function (f) {
       if (!f) return;
       busy = true; draw();
       return Google.read(f.id).then(function (r) {
         busy = false; var full = r.People.rows.length > 0, mine = S && S.People.length && !D.demo;
-        if (full && mine && !connect.sure) { connect.sure = true; note = 'That sheet already has people in it. Connect again to use the sheet and replace what’s on this device. To keep this device’s copy, use “Save a copy” first.'; return draw(); }
+        if (full && mine && !connect.sure) { connect.sure = true; note = 'That sheet already has people in it. Connect again to use the sheet and replace what’s on this device. To keep this device’s copy, use “Save a copy” first.'; draw(); return seeNote(); }
         connect.sure = false;
         D = { data: full ? blankData() : mine ? S : freshData(), base: blankData(), sheet: f, synced: 0, demo: false }; S = D.data;
         if (full) Object.keys(r).forEach(function (t) { S[t] = r[t].rows; D.base[t] = copy(r[t].rows); });
@@ -948,7 +950,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
       var x = JSON.parse(t); if (!x || x.app !== 'life-dashboard' || !x.data) throw 0; var n = blankData();
       Object.keys(n).forEach(function (k) { n[k] = (x.data[k] || []).map(function (r) { var o = {}; Core.TABLES[k].cols.forEach(function (c) { o[c.key] = r[c.key] == null ? '' : String(r[c.key]); }); return o; }); if (n[k].length && Core.check(k, n[k], n).length) throw 0; });
       D.data = S = n; D.demo = false; keepIt(); note = ''; go('now'); say('Copy loaded');
-    }).catch(function () { note = 'That file isn’t a copy saved by this app, or it’s damaged. Nothing was changed.'; draw(); }); }; f.click(); }
+    }).catch(function () { note = 'That file isn’t a copy saved by this app, or it’s damaged. Nothing was changed.'; draw(); seeNote(); }); }; f.click(); }
   }
   document.addEventListener('click', function (e) {
     var b = e.target.closest('button'); if (!b) return; var d = b.dataset;
