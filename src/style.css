@@ -48,6 +48,7 @@ section{display:grid;gap:16px}
 .meter i{position:absolute;inset:0 auto 0 0;background:var(--sea2)}.meter i.plan{background:#9cc6dc}
 .meter.bad i{background:var(--red)}
 .two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:40px 56px;align-items:start}
+.bars{display:grid;gap:10px}.bars>div{display:grid;grid-template-columns:118px minmax(0,1fr) 68px;gap:12px;align-items:center}.bars b{text-align:right;font-weight:600}
 table{width:100%;border-collapse:collapse}
 th,td{padding:12px 0 12px 12px;border-bottom:1px solid var(--line);text-align:right;font-weight:400}
 th:first-child{text-align:left;padding-left:0}thead th{font-size:14px;color:var(--soft)}tfoot th,tfoot td{font-weight:700;border:0}
@@ -65,6 +66,7 @@ fieldset{border:0;margin:0;padding:0;display:grid;gap:4px}legend{font-weight:600
 .link{background:var(--pale);font-size:15px;padding-block:4px}.link button{background:none;border:0;padding:0;text-decoration:underline}
 nav button:disabled{opacity:.45}
 @media(max-width:640px){
+.nums{font-size:14px}.nums th,.nums td{padding-left:8px}
 nav{position:fixed;inset:auto 0 0 0;background:#fff;z-index:4;border-top:1px solid var(--line);gap:0;padding-bottom:env(safe-area-inset-bottom);flex-wrap:nowrap}
 nav b{display:none}nav button{flex:1;color:var(--sea);min-height:58px;border-radius:0;padding:0 4px}nav button[aria-current]{background:var(--pale)}
 main{padding-bottom:110px;gap:40px}#say{bottom:80px}.big{font-size:32px}

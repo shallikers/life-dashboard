@@ -1,7 +1,7 @@
 // The page. Everything is kept on this device first, so it opens at once and works offline.
 // If a Google Sheet is connected, changes go there when you're signed in.
 (function () {
-  var KEY = 'life-dashboard-1', D = null, S = null, view = 'now', edit = {}, errs = {}, busy = false, clashes = [], note = '', can = true;
+  var KEY = 'life-dashboard-1', D = null, S = null, view = 'now', edit = {}, errs = {}, busy = false, clashes = [], note = '', can = true, shown = '', all = false;
   var $ = function (id) { return document.getElementById(id); };
   var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -26,7 +26,7 @@
   function blankData() { var d = {}; Object.keys(Core.TABLES).forEach(function (t) { d[t] = []; }); return d; }
   function freshData() { var d = blankData(), t = Core.iso(today()); d.Settings = Core.SETTINGS.map(function (c) { return { id: c.key, value: c.key === 'first' ? t.slice(0, 4) + '-01-01' : c.key === 'statementsFrom' ? t.slice(0, 7) : c.def }; }); return d; }
   function open() {
-    try { var x = JSON.parse(localStorage.getItem(KEY) || 'null'); if (x && x.data) { Object.keys(Core.TABLES).forEach(function (t) { if (!Array.isArray(x.data[t])) x.data[t] = []; }); D = x; S = D.data; } } catch (e) { can = false; }
+    try { var x = JSON.parse(localStorage.getItem(KEY) || 'null'); if (x && x.data) { Object.keys(Core.TABLES).forEach(function (t) { if (!Array.isArray(x.data[t])) x.data[t] = []; if (!x.base) x.base = {}; if (!Array.isArray(x.base[t])) x.base[t] = []; }); D = x; S = D.data; } } catch (e) { can = false; }
   }
   function keepIt() { try { localStorage.setItem(KEY, JSON.stringify(D)); can = true; } catch (e) { can = false; } }
   function store(table, rows, done) {
@@ -105,7 +105,11 @@
     var gone = st.filter(function (x) { return x.state === 'missing' || x.state === 'late'; });
     if (gone.length) { level = gone.some(function (x) { return x.state === 'late'; }) ? 2 : 1; bits.push(['budget', gone.length === 1 ? gone[0].name + ', ' + month(gone[0].month) + ': statement missing' : gone.length + ' statements missing']); }
     var ask = Core.toConfirm(S, t); if (ask.length) { level = Math.max(level, 1); bits.push(['now', ask.length === 1 ? '1 flight to confirm' : ask.length + ' flights to confirm']); }
-    if (yesBudget()) { var odd = Core.cash(S, t).parts.filter(function (p) { return p.ask; }); if (odd.length) { level = Math.max(level, 1); bits.push(['budget', 'Check a cash withdrawal']); } }
+    if (yesBudget()) { var odd = Core.cash(S, t).parts.filter(function (p) { return p.ask; }); if (odd.length) { level = Math.max(level, 1); bits.push(['budget', 'Check a cash withdrawal']); }
+      var q = S.Spending.filter(function (r) { return r.kind === 'Ask me'; }).length, nr = Core.newRegular(S).length, nm = S['Regular Payments'].filter(function (r) { return r.status === 'Not mine'; }).length;
+      if (nm) { level = 2; bits.push(['budget', nm === 1 ? 'A payment you didn’t recognise' : nm + ' payments you didn’t recognise']); }
+      if (nr) { level = Math.max(level, 1); bits.push(['budget', nr === 1 ? '1 new regular payment to confirm' : nr + ' new regular payments to confirm']); }
+      if (q) { level = Math.max(level, 1); bits.push(['budget', q === 1 ? '1 payment to sort' : q + ' payments to sort']); } }
     var lim = Core.limits(S, t).filter(function (l) { return l.state === 'now' && !l.ok && (l.most || l.to - t < 60) || l.state !== 'over' && l.most && !l.ok; });
     if (lim.length) { level = 2; bits.push(['now', lim[0].name + ' would go over a day limit']); }
     var soon = Core.visaDates(S, t).filter(function (d) { return !d.covered && d.days <= Number(set('warn')) && d.in <= t; });
@@ -197,26 +201,75 @@
   }
 
   // ---- Budget ----
+  function firstMonth() { return S.Spending.reduce(function (m, x) { var y = String(x.date).slice(0, 7); return y < m ? y : m; }, set('statementsFrom')); }
+  function monthNow() {
+    if (shown) return shown;
+    var now = Core.iso(today()).slice(0, 7), last = S.Spending.reduce(function (m, x) { var y = String(x.date).slice(0, 7); return y > m && y <= now ? y : m; }, '');
+    return last || (now < set('statementsFrom') ? set('statementsFrom') : now);
+  }
+  function diff(a, b, known) { if (!known) return '<span class="soft">Not known yet</span>'; var cur = set('homeMoney'), d = a - b; return Math.abs(d) < 0.5 ? 'On plan' : money(Math.abs(d), cur) + (d < 0 ? ' under' : ' over'); }
   function budget() {
-    var t = today(), st = Core.statements(S, t), m = Core.iso(t).slice(0, 7), first = set('statementsFrom'); if (m < first) m = first;
-    if (edit.month) m = edit.month;
+    var m = monthNow(), has = Core.hasSpending(S, m);
+    return regularAsks() + '<section><div class="row" style="justify-content:space-between"><h2>' + month(m) + (has ? '' : ' plan') + '</h2><div class="row"><button data-month="-1"' + (m <= firstMonth() ? ' disabled' : '') + '>Earlier</button><button data-month="1">Later</button></div></div>' + (has ? compare(m) : planFor(m)) + '</section>' +
+      (has ? oneOffs(m) : '') + cashList(m) + (has ? payments(m) : '<section><div><button data-open="Spending" data-id="new">Add a payment</button></div>' + (edit.Spending ? rowForm('Spending', edit.Spending) : errors('Spending')) + '</section>') + brought(m) + statementList();
+  }
+  function planFor(m) {
     var p = Core.plan(S, m), cur = set('homeMoney'), part = function (w) {
-      var r = p.rows.filter(function (x) { return x.where === w; });
-      return '<div class="scroll"><table><thead><tr><th scope="col">' + h(where(w)) + '</th><th scope="col">Plan</th></tr></thead><tbody>' + r.map(function (x) { return '<tr><th scope="row">' + h(x.name) + (x.starts ? ' <span class="soft">from ' + date(Core.num(x.starts)) + '</span>' : '') + '</th><td>' + money(x.home, cur) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><th scope="row">Total</th><td>' + money(w === 'Inside' ? p.inside : p.outside, cur) + '</td></tr></tfoot></table></div>';
+      var list = p.rows.filter(function (x) { return x.where === w; });
+      return '<div class="scroll"><table><thead><tr><th scope="col">' + h(where(w)) + '</th><th scope="col">Plan</th></tr></thead><tbody>' + list.map(function (x) { return '<tr><th scope="row">' + h(x.name) + (x.starts ? ' <span class="soft">from ' + date(Core.num(x.starts)) + '</span>' : '') + '</th><td>' + money(x.home, cur) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><th scope="row">Total</th><td>' + money(w === 'Inside' ? p.inside : p.outside, cur) + '</td></tr></tfoot></table></div>';
     };
-    var tag = { in: ['ok', 'In'], waiting: ['', 'Not due yet'], missing: ['amber', 'Missing'], late: ['red', 'Late'] };
-    return '<section><div class="row" style="justify-content:space-between"><h2>' + month(m) + ' plan</h2><div class="row"><button data-month="-1"' + (m <= first ? ' disabled' : '') + '>Earlier</button><button data-month="1">Later</button></div></div><div class="row" style="align-items:baseline"><span class="big">' + money(p.total, cur) + '</span><span>' + own(p.inside * Number(set('rate'))) + ' of it inside ' + h(set('live')) + '</span></div><div class="two">' + part('Inside') + part('Outside') + '</div><p class="soft">What you actually spent will appear beside the plan in a later version.</p></section>' +
-      cashList(m) + '<section><h2>Statements</h2>' + errors('Statements') + '<div class="list">' + (st.slice().reverse().map(function (x) { return '<div><div><h3>' + h(x.name) + '</h3><div>' + month(x.month) + '</div></div><div class="row"><span class="tag ' + tag[x.state][0] + '">' + tag[x.state][1] + (x.state === 'waiting' ? ', ' + date(x.due) : '') + '</span><button data-got="' + h(x.account) + '" data-m="' + x.month + '"' + '>' + (x.state === 'in' ? 'Undo' : 'I’ve added it') + '</button></div></div>'; }).join('') || '<p class="soft">The first ones are for ' + month(first) + '. They’ll be listed here when that month ends.</p>') + '</div></section>';
+    return '<div class="row" style="align-items:baseline"><span class="big">' + money(p.total, cur) + '</span><span>' + own(p.inside * Number(set('rate'))) + ' of it inside ' + h(set('live')) + '</span></div><div class="two">' + part('Inside') + part('Outside') + '</div><p class="soft">Nothing has been added for this month yet, so this is only the plan.</p>';
+  }
+  function compare(m) {
+    var x = Core.spend(S, m, today()), cur = set('homeMoney'), top = Math.max.apply(null, x.groups.map(function (g) { return g.own; }).concat(1)), y = Core.yearSoFar(S, m, today());
+    var name = { 'Day to day': 'Day to day', 'Rent and bills': 'Rent and bills in ' + set('live'), outside: 'Outside ' + set('live') };
+    var tags = (x.trial ? '<span class="tag">Trial month, doesn’t count</span>' : '') + (x.missing.length ? '<span class="tag amber">Not complete: no ' + h(x.missing.join(' or ')) + ' statement</span>' : '');
+    return (tags ? '<div class="row" style="gap:8px">' + tags + '</div>' : '') + '<div class="two"><div style="display:grid;gap:18px"><div><div class="big">' + own(x.perDay) + ' a day</div><div>' + (x.daily ? 'The plan is ' + own(x.daily) + '. ' : '') + 'That’s ' + own(x.day) + ' over the ' + days(x.there) + ' somebody was in ' + h(set('live')) + '.</div></div><div class="bars">' +
+      x.groups.map(function (g) { return '<div><span>' + h(g.name) + '</span><div class="meter"><i style="width:' + Math.max(0, g.own / top * 100).toFixed(1) + '%"></i></div><b>' + Math.round(g.own).toLocaleString('en-GB') + '</b></div>'; }).join('') + '</div>' + (x.groups.some(function (g) { return g.name === 'Cash'; }) ? '<p class="soft">Cash is spread over the days it lasted. What it bought isn’t known.</p>' : '') + '</div>' +
+      '<div><div class="scroll"><table class="nums"><thead><tr><th scope="col">Without one-offs</th><th scope="col">Plan</th><th scope="col">Spent</th><th scope="col">Difference</th></tr></thead><tbody>' + x.lines.map(function (l) { return '<tr><th scope="row">' + h(name[l.name]) + '</th><td>' + money(l.plan, cur) + '</td><td>' + money(l.actual, cur) + '</td><td>' + diff(l.actual, l.plan, l.known) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><th scope="row">Total</th><td>' + money(x.plan, cur) + '</td><td>' + money(x.actual, cur) + '</td><td>' + diff(x.actual, x.plan, x.complete) + '</td></tr>' +
+      (y.months > 1 ? '<tr><th scope="row">' + m.slice(0, 4) + ' so far</th><td>' + money(y.plan, cur) + '</td><td>' + money(y.actual, cur) + '</td><td>' + diff(y.actual, y.plan, y.complete) + '</td></tr>' : '') + '</tfoot></table></div>' +
+      (x.ahead.length ? '<p style="margin-top:12px">Paid ahead, not in this month: ' + own(x.ahead.reduce(function (t, r) { return t + Core.ownMoney(S, r); }, 0)) + '.</p>' : '') + (x.ask.length ? '<p style="margin-top:12px"><b>' + (x.ask.length === 1 ? '1 payment is' : x.ask.length + ' payments are') + ' waiting for you below,</b> and not counted yet.</p>' : '') + '</div></div>';
+  }
+  function oneOffs(m) {
+    var x = Core.spend(S, m, today()), list = x.ask.concat(x.oneOff), tot = x.oneOff.reduce(function (t, r) { return t + Core.ownMoney(S, r); }, 0), y = Core.yearSoFar(S, m, today()), cap = Number(set('setup'));
+    if (!list.length) return '';
+    return '<section><h2>One-offs</h2><div class="row" style="align-items:baseline"><span class="big">' + own(tot) + '</span><span>in ' + month(m) + (cap && y.months ? ', and ' + own(y.oneOff) + ' this year out of a set-up budget of ' + own(cap) : '') + '</span></div><div class="list">' + list.map(function (r) {
+      var is = function (k) { return r.kind === k; }, b = function (k, t) { return '<button data-kind="' + k + '" data-id="' + h(r.id) + '" aria-pressed="' + is(k) + '"' + (is(k) ? ' class="main"' : '') + '>' + t + '</button>'; };
+      return '<div><div><h3>' + h(r.name) + '</h3><div>' + amount(r) + ', ' + date(Core.num(r.date)) + '</div>' + (is('Ask me') ? '<div class="soft">Which is it?</div>' : '') + '</div><div class="row" style="gap:8px">' + b('One-off', 'One-off') + b('Everyday', 'Everyday') + '</div></div>';
+    }).join('') + '</div></section>';
+  }
+  function amount(r) { var a = Number(r.amount) || 0; return Core.same(r.currency, set('liveMoney')) ? own(a) : new Intl.NumberFormat('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(a) + ' ' + h(r.currency); }
+  function payments(m) {
+    var list = S.Spending.filter(function (r) { return String(r.date).slice(0, 7) === m; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; }), open = edit.Spending, cut = all || open ? list : list.slice(0, 8);
+    return '<section><div class="row" style="justify-content:space-between"><h2>Every payment</h2><button data-open="Spending" data-id="new">Add a payment</button></div>' + (open && open.isNew ? rowForm('Spending', open) : open ? '' : errors('Spending')) + '<div class="list">' + cut.map(function (r) {
+      return open && !open.isNew && open.id === r.id ? rowForm('Spending', open) : '<div><div><h3>' + h(r.name) + '</h3><div class="soft">' + date(Core.num(r.date)) + ', ' + h(r.group) + (r.kind === 'Everyday' ? '' : ', ' + h(r.kind.toLowerCase())) + (r.where === 'Outside' ? ', outside ' + h(set('live')) : '') + '</div></div><div class="row"><b>' + amount(r) + '</b><button data-open="Spending" data-id="' + h(r.id) + '">Change</button></div></div>';
+    }).join('') + '</div>' + (cut.length < list.length || all ? '<div><button data-all="1">' + (all ? 'Show fewer' : 'Show all ' + list.length) + '</button></div>' : '') + '</section>';
+  }
+  function regularAsks() {
+    var l = Core.newRegular(S), bad = S['Regular Payments'].filter(function (r) { return r.status === 'Not mine'; });
+    var acc = function (id) { var a = S.Accounts.filter(function (x) { return x.id === id; })[0]; return a ? ' from ' + h(a.name) : ''; };
+    return (l.length || bad.length || errs['Regular Payments'] ? '<section>' + errors('Regular Payments') + l.map(function (x, i) {
+      return '<div class="ask" style="background:var(--pale)"><h2>Is this new regular payment yours?</h2><div><b>' + h(x.name) + ', ' + amount(x) + ' a ' + (x.per || 'Month').toLowerCase() + '</b>' + acc(x.account) + (x.seen ? ', first seen ' + date(Core.num(x.seen)) : '') + '.</div><div class="row"><button class="main" data-reg="Yes" data-n="' + i + '">Yes, it’s mine</button><button data-reg="Not mine" data-n="' + i + '">I don’t recognise it</button><button class="plain" data-reg="Not regular" data-n="' + i + '">It isn’t regular</button></div></div>';
+    }).join('') + bad.map(function (r) { return '<div class="err"><p><b>' + h(r.name) + ', ' + amount(r) + ':</b> you didn’t recognise this. Check it with the bank' + acc(r.account).replace(' from ', ', ') + '. Only you can stop it, in the bank’s app.</p><p><button data-regid="' + h(r.id) + '">It’s sorted</button></p></div>'; }).join('') + '</section>' : '');
+  }
+  function brought(m) {
+    var y = m.slice(0, 4), t = Core.broughtIn(S, y), plan = y + '-12' >= set('statementsFrom') && y >= set('statementsFrom').slice(0, 4) ? Number(set('bring')) : 0, tax = plan ? Number(set('tax')) : 0; if (!t && !plan) return '';
+    return '<section><h2>Money used in ' + h(set('live')) + ' in ' + y + '</h2><div class="row" style="align-items:baseline"><span class="big">' + own(t) + '</span><span>' + (plan ? 'so far, out of about ' + own(plan) + ' expected' : 'from the payments and cash listed here') + '</span></div>' + (plan ? '<div class="meter"><i style="width:' + Math.min(100, t / plan * 100).toFixed(1) + '%"></i></div>' : '') + (tax ? '<div>Tax to expect for the year: up to about ' + own(tax) + '.</div>' : '') + '<p class="soft">Everything paid there, including one-offs and rent, plus cash on the day it was taken out.</p></section>';
+  }
+  function statementList() {
+    var st = Core.statements(S, today()), first = set('statementsFrom'), tag = { in: ['ok', 'In'], waiting: ['', 'Not due yet'], missing: ['amber', 'Missing'], late: ['red', 'Late'] };
+    return '<section><h2>Statements</h2>' + errors('Statements') + '<div class="list">' + (st.slice().reverse().map(function (x) { return '<div><div><h3>' + h(x.name) + '</h3><div>' + month(x.month) + '</div></div><div class="row"><span class="tag ' + tag[x.state][0] + '">' + tag[x.state][1] + (x.state === 'waiting' ? ', ' + date(x.due) : '') + '</span><button data-got="' + h(x.account) + '" data-m="' + x.month + '">' + (x.state === 'in' ? 'Undo' : 'I’ve added it') + '</button></div></div>'; }).join('') || '<p class="soft">The first ones that count are for ' + month(first) + '. They’ll be listed here when that month ends.</p>') + '</div></section>';
   }
 
   function cashList(m) {
     var c = Core.cash(S, today()), acc = function (id) { var x = S.Accounts.filter(function (y) { return y.id === id; })[0]; return x ? x.name : ''; };
+    var from = function (p) { var l = S.Cash.filter(function (x) { return p.items.some(function (i) { return i.ids.indexOf(x.id) >= 0; }); }).map(function (x) { return acc(x.account); }).filter(function (x, i, all) { return x && all.indexOf(x) === i; }); return l.length ? '<div class="soft">From ' + h(l.join(' and ')) + '</div>' : ''; };
     var asks = c.parts.filter(function (p) { return p.ask; }).map(function (p) {
       return '<div class="ask" style="background:var(--pale)"><h3>' + own(p.amount) + ' from ' + date(p.from) + ' lasted ' + days(p.on.length) + '</h3><div>That’s ' + own(p.daily) + ' a day, and your usual is about ' + own(p.usual) + '. Shall I spread it together with the next withdrawal?</div><div class="row"><button class="main" data-spread="With the next" data-ids="' + h(p.ask.join(',')) + '">Yes, together</button><button data-spread="On its own" data-ids="' + h(p.ask.join(',')) + '">No, it’s right</button></div></div>';
     }).join('');
-    return '<section><div class="row" style="justify-content:space-between"><h2>Cash</h2><button class="main" data-open="Cash" data-id="new">Add a withdrawal</button></div>' + (edit.Cash ? rowForm('Cash', edit.Cash) : errors('Cash')) + asks + (c.parts.length ? '<div class="row" style="align-items:baseline"><span class="big">' + own(c.daily) + ' a day</span><span>' + own(c.month(m)) + ' in ' + month(m) + '</span></div>' : '') + '<div class="list">' + (c.parts.slice().reverse().map(function (p) {
-      return '<div><div><h3>' + own(p.amount) + '</h3><div>' + (p.open ? 'Since ' + date(p.from) + ', about ' + own(p.left) + ' left' : date(p.from) + (p.to - 1 > p.from ? ' to ' + date(p.to - 1) : '') + ', ' + own(p.daily) + ' a day') + '</div></div><div class="row">' + S.Cash.filter(function (x) { return p.items.some(function (i) { return i.ids.indexOf(x.id) >= 0; }); }).map(function (x) { return '<button data-open="Cash" data-id="' + h(x.id) + '">' + (p.items.length > 1 || p.items[0].ids.length > 1 ? own(x.amount) + ', ' + date(Core.num(x.date)) : 'Change' + (acc(x.account) ? ' (' + h(acc(x.account)) + ')' : '')) + '</button>'; }).join('') + '</div></div>';
-    }).join('') || '<p class="soft">Add each withdrawal as you make it. I’ll spread it over the days until the next one.</p>') + '</div></section>';
+    return '<section><div class="row" style="justify-content:space-between"><h2>Cash</h2><button data-open="Cash" data-id="new">Add a withdrawal</button></div>' + (edit.Cash ? rowForm('Cash', edit.Cash) : errors('Cash')) + asks + (c.parts.length ? '<div class="row" style="align-items:baseline"><span class="big">' + own(c.daily) + ' a day</span><span>' + own(c.month(m)) + ' in ' + month(m) + '</span></div>' : '') + '<div class="list">' + (c.parts.slice().reverse().map(function (p) {
+      return '<div><div><h3>' + own(p.amount) + '</h3><div>' + (p.open ? 'Since ' + date(p.from) + ', about ' + own(p.left) + ' left' : date(p.from) + (p.to - 1 > p.from ? ' to ' + date(p.to - 1) : '') + ', ' + own(p.daily) + ' a day') + '</div>' + from(p) + '</div><div class="row">' + S.Cash.filter(function (x) { return p.items.some(function (i) { return i.ids.indexOf(x.id) >= 0; }); }).map(function (x) { return '<button data-open="Cash" data-id="' + h(x.id) + '">' + (p.items.length > 1 || p.items[0].ids.length > 1 ? own(x.amount) + ', ' + date(Core.num(x.date)) : 'Change') + '</button>'; }).join('') + '</div></div>';
+    }).join('') || '<p class="soft">Withdrawals are taken from your statements when they’re added. You can also put one in yourself, to count it sooner. Each is spread over the days until the next one.</p>') + '</div></section>';
   }
 
   // ---- Set up ----
@@ -233,7 +286,7 @@
     else body = '<input ' + a + ' value="' + h(v) + '"' + (c.type === 'date' ? ' type="date"' : c.type === 'month' ? ' type="month"' : c.type === 'number' ? ' inputmode="decimal"' : c.type === 'country' ? ' list="lands"' : '') + ' autocomplete="off">';
     return '<label for="' + h(id) + '">' + h(c.label) + body + (c.help ? '<small>' + h(c.help) + '</small>' : '') + '</label>';
   }
-  var SETUP = [['People', 'People', 'Everyone whose days you want to count.', 'Add a person'], ['Limits', 'Day limits', 'Tax or visa limits on days in a country.', 'Add a limit'], ['Accounts', 'Bank accounts', 'Every account that shows what you spend, at home and abroad.', 'Add an account'], ['Budget Lines', 'Budget', 'What you plan to spend.', 'Add a line']];
+  var SETUP = [['People', 'People', 'Everyone whose days you want to count.', 'Add a person'], ['Limits', 'Day limits', 'Tax or visa limits on days in a country.', 'Add a limit'], ['Accounts', 'Bank accounts', 'Every account that shows what you spend, at home and abroad.', 'Add an account'], ['Budget Lines', 'Budget', 'What you plan to spend.', 'Add a line'], ['Regular Payments', 'Regular payments', 'Direct Debits, standing orders and subscriptions you know about. Anything else is flagged.', 'Add a regular payment']];
   function setup() {
     var intro = S.People.length ? '' : '<section><h2>Three things to start</h2><p>1. Check the countries and currencies below and save them.<br>2. Add each person, with the days they’re allowed each visit.<br>3. Add your flights on the Trips page.</p></section>';
     var on = yesBudget(), nm = function (r, t) { return r.name || (t === 'Limits' && r.person ? (names([r.person]) + ', ' + r.country) : 'New ' + Core.TABLES[t].one); };
@@ -255,6 +308,8 @@
     if (t === 'People') return [r.stay ? r.stay + ' days a visit' : 'No visit limit', Core.yes(r.report) ? '90-day reports' : '', r.leaveBy ? 'stamped until ' + date(Core.num(r.leaveBy)) : ''].filter(Boolean).join(', ');
     if (t === 'Limits') return r.kind + ' ' + r.days + (r.count === 'Weekdays' ? ' weekdays' : ' days') + ', ' + date(Core.num(r.from)) + ' to ' + date(Core.num(r.to));
     if (t === 'Accounts') return [r.owner ? names([r.owner]) : 'Shared', where(r.where), r.currency, r.statements === 'Every month' ? 'statement by day ' + (r.due || 3) : r.statements === 'None' ? 'no statements' : 'statement only if used'].join(', ');
+    if (t === 'Regular Payments') return Number(r.amount).toLocaleString('en-GB') + ' ' + r.currency + ' a ' + r.per.toLowerCase() + (r.status === 'Yes' ? '' : ', ' + r.status.toLowerCase());
+    if (t === 'Spending') return r.amount + ' ' + r.currency + ', ' + date(Core.num(r.date)) + ', ' + r.kind.toLowerCase();
     return Number(r.amount).toLocaleString('en-GB') + ' ' + r.currency + ' a ' + r.per.toLowerCase() + ', ' + where(r.where).toLowerCase().replace(set('live').toLowerCase(), set('live')) + (r.from ? ', from ' + date(Core.num(r.from)) : '');
   }
   function rowForm(t, r) {
@@ -274,7 +329,7 @@
     var f = S.Flights.filter(function (x) { return x.status === 'Booked' && Core.num(x.leave) >= today(); }).sort(function (a, b) { return a.leave < b.leave ? -1 : 1; }).slice(0, 3);
     return '<section><h2>Next flights</h2><div class="list">' + (f.map(function (x) { return '<div><div><h3>' + h(x.from) + ' to ' + h(x.to) + '</h3><div>' + h(names(Core.people(x))) + (x.flight ? ', ' + h(x.flight) : '') + '</div></div><div>' + date(Core.num(x.leave), true) + '</div></div>'; }).join('') || '<p class="soft">Nothing booked.</p>') + '</div><div><button class="main" data-edit="new">Add a flight</button></div></section>';
   }
-  function go(v) { view = v; edit = {}; errs = {}; draw(); scrollTo(0, 0); }
+  function go(v) { view = v; all = false; edit = {}; errs = {}; draw(); scrollTo(0, 0); }
   function read(form) { var o = {}; [].forEach.call(form.elements, function (e) { if (!e.name) return; if (e.type === 'checkbox') { o.people = o.people || []; if (e.checked) o.people.push(e.value); } else o[e.name] = e.value.trim(); }); if (o.people) o.people = o.people.join(', '); return o; }
   function keep(form) { var t = form.dataset.form === 'flight' ? 'Flights' : form.dataset.t; if (t && edit[t]) Object.assign(edit[t], read(form)); return t; }
   function put(t, row, done) { var r = copy(row), isNew = r.isNew; delete r.isNew; store(t, isNew ? S[t].concat(r) : S[t].map(function (x) { return x.id === r.id ? r : x; }), done); }
@@ -298,13 +353,17 @@
     else if (d.open) { errs = {}; edit = {}; edit[d.open] = d.id === 'new' ? blank(d.open) : copy(S[d.open].filter(function (r) { return r.id === d.id; })[0]); draw(); var f = document.querySelector('form[data-t="' + d.open + '"]'); if (f) f.scrollIntoView({ block: 'nearest' }); }
     else if (d.cancel) { delete edit[d.cancel]; delete errs[d.cancel]; draw(); }
     else if (d.drop || d.remove) { var t = d.drop ? 'Flights' : d.remove, id = edit[t].id; if (!edit.sure) { edit.sure = true; return draw(); } edit.sure = false; store(t, S[t].filter(function (r) { return r.id !== id; })); }
-    else if (d.month) { var m = edit.month || (function () { var x = Core.iso(today()).slice(0, 7), y = set('statementsFrom'); return x < y ? y : x; })(); edit.month = d.month === '1' ? Core.nextMonth(m) : Core.iso(Core.num(m + '-01') - 1).slice(0, 7); draw(); }
+    else if (d.month) { var m = monthNow(); shown = d.month === '1' ? Core.nextMonth(m) : Core.iso(Core.num(m + '-01') - 1).slice(0, 7); all = false; draw(); }
+    else if (d.all) { all = !all; draw(); }
+    else if (d.kind) store('Spending', S.Spending.map(function (r) { return r.id === d.id ? Object.assign({}, r, { kind: d.kind }) : r; }));
+    else if (d.reg) { var g = Core.newRegular(S)[+d.n]; if (!g) return draw(); store('Regular Payments', g.row ? S['Regular Payments'].map(function (r) { return r.id === g.row.id ? Object.assign({}, r, { status: d.reg }) : r; }) : S['Regular Payments'].concat({ id: newId(), name: g.name, amount: g.amount, currency: g.currency, per: 'Month', account: g.account, status: d.reg, seen: g.seen })); }
+    else if (d.regid) store('Regular Payments', S['Regular Payments'].map(function (r) { return r.id === d.regid ? Object.assign({}, r, { status: 'Not regular' }) : r; }));
     else if (d.spread) { var ids = d.ids.split(','); store('Cash', S.Cash.map(function (x) { return ids.indexOf(x.id) >= 0 ? Object.assign({}, x, { spread: d.spread }) : x; })); }
     else if (d.got) { var has = S.Statements.some(function (x) { return x.account === d.got && x.month === d.m; }); store('Statements', has ? S.Statements.filter(function (x) { return !(x.account === d.got && x.month === d.m); }) : S.Statements.concat({ id: newId(), account: d.got, month: d.m, added: Core.iso(today()) })); }
   });
   function blank(t) {
     var r = { id: newId(), isNew: true };
-    return Object.assign(r, { People: { start: set('home'), report: 'No' }, Cash: { date: Core.iso(today()), spread: '' }, Limits: { country: set('home'), kind: 'No more than', count: 'Every day' }, Accounts: { where: 'Inside', currency: set('homeMoney'), statements: 'Every month', due: '3' }, 'Budget Lines': { where: 'Inside', currency: set('liveMoney'), per: 'Month' } }[t]);
+    return Object.assign(r, { People: { start: set('home'), report: 'No' }, Cash: { date: Core.iso(today()), spread: '' }, Spending: { date: Core.iso(today()), currency: set('liveMoney'), where: 'Inside', group: 'Other', kind: 'Everyday' }, 'Regular Payments': { currency: set('homeMoney'), per: 'Month', status: 'Yes' }, Limits: { country: set('home'), kind: 'No more than', count: 'Every day' }, Accounts: { where: 'Inside', currency: set('homeMoney'), statements: 'Every month', due: '3' }, 'Budget Lines': { where: 'Inside', currency: set('liveMoney'), per: 'Month' } }[t]);
   }
   function welcome() {
     $('app').innerHTML = '<header class="sea"><div class="in" style="padding-block:clamp(24px,8vh,90px)"><h1>Know your days.<br>Know your visa dates.</h1><p style="font-size:19px;max-width:34em">For people living abroad. It counts everyone’s days in each country, warns you before visa dates, and can keep a budget.</p><div class="row"><button class="sun" data-do="demo">Try it with made-up people</button><button data-do="own">Start with my own details</button>' + (Google.ready() ? '<button data-do="pick">I already have a sheet</button>' : '') + '</div><p style="color:var(--sky)">No account needed. What you type stays on this device unless you connect a Google Sheet.</p>' + (note ? '<div class="err" role="alert"><p>' + h(note) + '</p></div>' : '') + '</div></header>';
@@ -314,7 +373,7 @@
   function act(what) {
     if (what === 'demo' || what === 'own') { D = { data: what === 'demo' ? demoData(today()) : freshData(), base: blankData(), sheet: null, synced: 0, demo: what === 'demo' }; S = D.data; keepIt(); go(what === 'own' ? 'setup' : 'now'); }
     else if (what === 'pick' || what === 'make') connect(what);
-    else if (what === 'unlink' || what === 'wipe') { if (edit.ask !== what) { edit.ask = what; return draw(); } edit.ask = ''; if (what === 'unlink') { D.sheet = null; D.base = blankData(); clashes = []; keepIt(); return draw(); } try { localStorage.removeItem(KEY); } catch (e) {} D = null; S = null; clashes = []; note = ''; view = 'now'; draw(); }
+    else if (what === 'unlink' || what === 'wipe') { if (edit.ask !== what) { edit.ask = what; return draw(); } edit.ask = ''; if (what === 'unlink') { D.sheet = null; D.base = blankData(); clashes = []; keepIt(); return draw(); } try { localStorage.removeItem(KEY); } catch (e) {} D = null; S = null; clashes = []; note = ''; shown = ''; view = 'now'; draw(); }
     else if (what === 'save') { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify({ app: 'life-dashboard', version: 1, data: S }, null, 1)], { type: 'application/json' })); a.download = 'Life Dashboard ' + Core.iso(today()) + '.json'; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); }
     else if (what === 'load') { var f = document.createElement('input'); f.type = 'file'; f.accept = '.json,application/json'; f.onchange = function () { f.files[0].text().then(function (t) {
       var x = JSON.parse(t); if (!x || x.app !== 'life-dashboard' || !x.data) throw 0; var n = blankData();

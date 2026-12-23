@@ -6,6 +6,8 @@ var Core = (function () {
 
   // ---- What the sheet holds. One entry per tab. ----
   var STATUS = ['Booked', 'Caught it', 'Missed it', 'Cancelled'];
+  var GROUPS = ['Food shopping', 'Eating out', 'Transport', 'Home', 'Health', 'Phones', 'Travel', 'Clothes', 'Fun', 'Fees', 'Rent', 'Bills', 'Family', 'Other'];
+  var KINDS = ['Everyday', 'Regular', 'One-off', 'Paid ahead', 'Leave out', 'Ask me'];
   var TABLES = {
     'People': { one: 'person', cols: [
       { key: 'id', label: 'Id', type: 'id' },
@@ -70,6 +72,27 @@ var Core = (function () {
       { key: 'account', label: 'From', type: 'account' },
       { key: 'spread', label: 'Spread', type: 'choice', options: ['', 'On its own', 'With the next'], help: 'Leave empty to be asked if it looks wrong' }
     ] },
+    'Spending': { one: 'payment', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'date', label: 'Date', type: 'date', need: true },
+      { key: 'name', label: 'What', type: 'text', need: true },
+      { key: 'amount', label: 'Amount', type: 'number', need: true, help: 'Money back is a minus' },
+      { key: 'currency', label: 'Currency', type: 'currency', need: true },
+      { key: 'where', label: 'Spent', type: 'choice', options: ['Inside', 'Outside'], need: true },
+      { key: 'group', label: 'Group', type: 'choice', options: GROUPS, need: true },
+      { key: 'kind', label: 'Kind', type: 'choice', options: KINDS, need: true, help: 'One-offs are kept out of the monthly comparison' },
+      { key: 'account', label: 'From', type: 'account' }
+    ] },
+    'Regular Payments': { one: 'regular payment', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'name', label: 'Name on the statement', type: 'text', need: true },
+      { key: 'amount', label: 'Amount', type: 'number', need: true },
+      { key: 'currency', label: 'Currency', type: 'currency', need: true },
+      { key: 'per', label: 'Every', type: 'choice', options: ['Month', 'Year'], need: true },
+      { key: 'account', label: 'From', type: 'account' },
+      { key: 'status', label: 'Is it yours?', type: 'choice', options: ['Yes', 'Ask me', 'Not mine', 'Not regular'], need: true },
+      { key: 'seen', label: 'First seen', type: 'date' }
+    ] },
     'Settings': { one: 'setting', cols: [
       { key: 'id', label: 'Setting', type: 'id' },
       { key: 'value', label: 'Value', type: 'text' }
@@ -84,7 +107,10 @@ var Core = (function () {
     { key: 'rate', label: 'How many of it to one of home', type: 'number', def: '43.6' },
     { key: 'budget', label: 'Use the budget', type: 'yesno', def: 'Yes' },
     { key: 'statementsFrom', label: 'First month of statements', type: 'month', def: '2027-01' },
-    { key: 'warn', label: 'Warn this many days before a visa date', type: 'number', def: '14' }
+    { key: 'warn', label: 'Warn this many days before a visa date', type: 'number', def: '14' },
+    { key: 'setup', label: 'Set-up budget for one-offs', type: 'number', def: '' },
+    { key: 'bring', label: 'Money you expect to bring in this year', type: 'number', def: '' },
+    { key: 'tax', label: 'Tax to expect on it', type: 'number', def: '' }
   ];
 
   // ---- Dates are whole-day numbers inside, yyyy-mm-dd text outside. ----
@@ -251,6 +277,69 @@ var Core = (function () {
     return { parts: parts, daily: normal, month: function (m) { var a = num(m + '-01'), t = 0; for (var n = a; n < a + monthDays(m); n++) t += days[n] || 0; return t; } };
   }
 
+  // ---- What was spent ----
+  function ownMoney(s, r) { return (Number(r.amount) || 0) * (same(r.currency, setting(s, 'liveMoney')) ? 1 : Number(setting(s, 'rate')) || 1); }
+  function homeMoney(s, r) { return (Number(r.amount) || 0) / (same(r.currency, setting(s, 'liveMoney')) ? Number(setting(s, 'rate')) || 1 : 1); }
+  function daysThere(s, a, b) {
+    var live = setting(s, 'live'), f = (s.People || []).map(function (p) { return [p.start, legs(s, p.id)]; }), n = 0;
+    for (var d = a; d <= b; d++) if (f.some(function (x) { return same(placeFrom(x[0], x[1], d), live); })) n++;
+    return n;
+  }
+  function hasSpending(s, month) { return (s.Spending || []).some(function (r) { return String(r.date).slice(0, 7) === month; }); }
+  // One month: day-to-day spending where you live, in groups, with cash spread over the days; then everything else.
+  function spend(s, month, today) {
+    var a = num(month + '-01'), b = Math.min(a + monthDays(month) - 1, today), rate = Number(setting(s, 'rate')) || 1, p = plan(s, month), daily = dailyBudget(s);
+    var rows = (s.Spending || []).filter(function (r) { return String(r.date).slice(0, 7) === month; }), there = daysThere(s, a, b), sum = {};
+    var pick = function (where, kinds) { return rows.filter(function (r) { return r.where === where && kinds.indexOf(r.kind) >= 0; }); };
+    var home = function (list) { return list.reduce(function (x, r) { return x + homeMoney(s, r); }, 0); };
+    pick('Inside', ['Everyday']).forEach(function (r) { sum[r.group] = (sum[r.group] || 0) + ownMoney(s, r); });
+    var c = cash(s, today).month(month); if (c > 0.5) sum.Cash = c;
+    var groups = Object.keys(sum).map(function (g) { return { name: g, own: sum[g] }; }).sort(function (x, y) { return y.own - x.own; });
+    var day = groups.reduce(function (x, g) { return x + g.own; }, 0);
+    var perDayPlan = (s['Budget Lines'] || []).filter(function (l) { return l.where === 'Inside' && l.per === 'Day'; }).map(function (l) { return l.id; });
+    var fixed = p.rows.filter(function (r) { return r.where === 'Inside' && perDayPlan.indexOf(r.id) < 0; }).reduce(function (x, r) { return x + r.home; }, 0);
+    var lines = [
+      { name: 'Day to day', plan: daily * there / rate, actual: day / rate },
+      { name: 'Rent and bills', inside: true, plan: fixed, actual: home(pick('Inside', ['Regular'])) },
+      { name: 'outside', plan: p.outside, actual: home(pick('Outside', ['Everyday', 'Regular'])) }];
+    var got = (s.Statements || []).filter(function (x) { return x.month === month; }).map(function (x) { return x.account; });
+    var gone = (s.Accounts || []).filter(function (x) { return x.statements === 'Every month' && got.indexOf(x.id) < 0; });
+    // A line can only be compared once every statement that feeds it is in.
+    var known = function (w) { return !gone.some(function (x) { return x.where !== (w === 'Inside' ? 'Outside' : 'Inside'); }); };
+    lines[0].known = lines[1].known = known('Inside'); lines[2].known = known('Outside');
+    return { month: month, rows: rows, there: there, groups: groups, day: day, perDay: there ? day / there : 0, daily: daily, lines: lines,
+      plan: lines.reduce(function (x, l) { return x + l.plan; }, 0), actual: lines.reduce(function (x, l) { return x + l.actual; }, 0),
+      ask: rows.filter(function (r) { return r.kind === 'Ask me'; }), oneOff: rows.filter(function (r) { return r.kind === 'One-off'; }), ahead: rows.filter(function (r) { return r.kind === 'Paid ahead'; }),
+      trial: month < setting(s, 'statementsFrom'), complete: !gone.length, missing: gone.map(function (x) { return x.name; }) };
+  }
+  // Months that count, from January or the first month of statements, up to this one.
+  function yearSoFar(s, month, today) {
+    var m = month.slice(0, 4) + '-01', first = setting(s, 'statementsFrom'), out = { plan: 0, actual: 0, months: 0, oneOff: 0, complete: true }; if (m < first) m = first;
+    for (; m <= month; m = nextMonth(m)) { if (!hasSpending(s, m)) continue; var x = spend(s, m, today); out.plan += x.plan; out.actual += x.actual; out.months++; if (!x.complete) out.complete = false; out.oneOff += x.oneOff.reduce(function (t, r) { return t + ownMoney(s, r); }, 0); }
+    return out;
+  }
+  // Money used in the country in a year: everything paid there, and cash on the day it was taken out.
+  function broughtIn(s, year) {
+    var t = 0; (s.Spending || []).forEach(function (r) { if (r.where === 'Inside' && r.kind !== 'Leave out' && String(r.date).slice(0, 4) === year) t += ownMoney(s, r); });
+    (s.Cash || []).forEach(function (c) { if (String(c.date).slice(0, 4) === year) t += Number(c.amount) || 0; });
+    return t;
+  }
+  // Payments to ask about: ones marked "Ask me", and any that turn up once a month for about the same amount and aren't on the list.
+  function plainName(x) { return String(x || '').toLowerCase().replace(/[^a-z]+/g, ' ').trim(); }
+  function newRegular(s) {
+    var known = (s['Regular Payments'] || []), out = known.filter(function (r) { return r.status === 'Ask me'; }).map(function (r) { return { row: r, name: r.name, amount: r.amount, currency: r.currency, account: r.account, seen: r.seen, per: r.per }; });
+    var near = function (a, b) { return Math.abs(a - b) <= Math.max(Math.abs(a), Math.abs(b)) * 0.1; }, by = {};
+    (s.Spending || []).forEach(function (r) { if (r.kind === 'Leave out' || r.kind === 'Paid ahead' || Number(r.amount) <= 0 || /^(Food shopping|Eating out|Transport)$/.test(r.group)) return; var k = r.account + '|' + plainName(r.name); (by[k] = by[k] || []).push(r); });
+    Object.keys(by).forEach(function (k) {
+      var l = by[k].sort(function (x, y) { return x.date < y.date ? -1 : 1; }), last = l[l.length - 1], hit = l.filter(function (r) { return near(Number(r.amount), Number(last.amount)); }), ms = {};
+      hit.forEach(function (r) { ms[r.date.slice(0, 7)] = (ms[r.date.slice(0, 7)] || 0) + 1; });
+      if (Object.keys(ms).length < 2 || Object.keys(ms).some(function (m) { return ms[m] > 1; })) return;
+      if (known.some(function (r) { return plainName(r.name) === plainName(last.name) && near(Number(r.amount), Number(last.amount)); })) return;
+      out.push({ row: null, name: last.name, amount: last.amount, currency: last.currency, account: last.account, seen: hit[0].date, per: 'Month' });
+    });
+    return out;
+  }
+
   // ---- Checks before anything is saved. Returns plain sentences. ----
   function check(table, rows, s) {
     var t = TABLES[table], errs = [], seen = {};
@@ -291,6 +380,6 @@ var Core = (function () {
   }
 
   return { TABLES: TABLES, SETTINGS: SETTINGS, STATUS: STATUS, num: num, iso: iso, weekday: weekday, monthDays: monthDays, nextMonth: nextMonth, same: same, yes: yes,
-    setting: setting, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, check: check };
+    setting: setting, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, GROUPS: GROUPS, KINDS: KINDS, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

@@ -61,6 +61,10 @@ with sync_playwright() as pw:
     ok('demo asks about a flight',a.locator('.ask').count()==1); a.click('.ask >> text="Yes"'); a.wait_for_timeout(100); a.reload(); a.wait_for_selector('nav'); ok('kept after a reload',a.locator('.ask').count()==0)
     for t in ['Trips','Budget','Set up']: a.click('nav >> text='+t); wide(a,t)
     a.click('nav >> text=Budget'); a.screenshot(path=OUT+'/demo-budget.png',full_page=True)
+    ok('asks about the new regular payment',a.locator('text=Is this new regular payment yours').count()==1); a.click('text="Yes, it’s mine"'); a.wait_for_timeout(80); ok('and stops once answered',a.locator('text=Is this new regular payment yours').count()==0)
+    big=lambda:a.locator('section .big').first.inner_text(); was=big(); a.click('button[data-kind="Everyday"] >> nth=0'); a.wait_for_timeout(80); ok('an everyday payment changes the daily figure',big()!=was)
+    a.click('text=Show all'); a.click('button[data-open=Spending][data-id=p1]'); a.fill('#r-amount','1'); a.click('form[data-t=Spending] >> text=Save'); a.wait_for_timeout(80); ok('a payment can be changed',a.evaluate("JSON.parse(localStorage['life-dashboard-1']).data.Spending.find(x=>x.id=='p1').amount")=='1')
+    a.click('text="Earlier"'); wide(a,'an earlier month'); a.click('text="Later"')
     a.click('nav >> text=Set up'); 
     with a.expect_download() as d: a.click('button >> text=Save a copy')
     d.value.save_as(OUT+'/copy.json'); a.click('button >> text=Start again'); a.click('text=Tap again to remove'); ok('start again',a.locator('text=Try it with').count()==1)
@@ -71,7 +75,7 @@ with sync_playwright() as pw:
     s=person(b,1200,900); s.click('text=Start with my own'); s.screenshot(path=OUT+'/setup.png',full_page=True); ok('other pages wait for a person',s.locator('nav button[disabled]').count()==3)
     add2=lambda p,n:(p.click('text="Add a person"'),p.fill('#r-name',n),p.click('form[data-t=People] >> text=Save'),p.wait_for_timeout(150))
     add2(s,'Ana'); add2(s,'=Jo'); s.click('text=Connect a Google Sheet'); s.wait_for_selector('text=Matched your sheet'); 
-    ok('tabs made and filled',len(sheet['tabs'])==9 and sheet['tabs']['People']['cells'][2][1]=='=Jo' and sheet['tabs']['Notes']['cells']==[['mine']])
+    ok('tabs made and filled',len(sheet['tabs'])==11 and sheet['tabs']['People']['cells'][2][1]=='=Jo' and sheet['tabs']['Notes']['cells']==[['mine']])
     # the other person joins on a phone
     j=person(b,390,844); j.click('text=I already have a sheet'); j.wait_for_selector('text=Matched your sheet'); ok('second person sees the same',j.evaluate("JSON.parse(localStorage['life-dashboard-1']).data.People.length")==2)
     fl={'f-leave':'2027-02-10','f-arrive':'2027-02-10','f-from':'United Kingdom','f-to':'Thailand','f-flight':'AA1'}

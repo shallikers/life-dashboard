@@ -15,6 +15,11 @@ function demoData(today) {
       { id: 'f4', leave: d(24), arrive: d(24), from: VN, to: JP, people: 'alex, priya', flight: 'MP 224', status: 'Booked' },
       { id: 'f5', leave: d(38), arrive: d(38), from: JP, to: VN, people: 'alex, priya', flight: 'MP 225', status: 'Booked' }],
     Statements: [{ id: 's1', account: 'maple', month: before, added: d(-30) }, { id: 's2', account: 'lotus', month: before, added: d(-30) }, { id: 's3', account: 'maple', month: last, added: d(-1) }],
+    Spending: (function () {
+      var i = 0, p = function (day, name, amt, group, kind, where, cur, acc) { return { id: 'p' + ++i, date: last + '-' + ('0' + day).slice(-2), name: name, amount: String(amt), currency: cur || 'VND', where: where || 'Inside', group: group, kind: kind || 'Everyday', account: acc || 'lotus' }; };
+      return [p(2, 'Green Market', 820000, 'Food shopping'), p(5, 'Noodle House', 410000, 'Eating out'), p(6, 'City Cabs', 180000, 'Transport'), p(9, 'Green Market', 1150000, 'Food shopping'), p(11, 'Harbour Grill', 1320000, 'Eating out'), p(13, 'Corner Pharmacy', 260000, 'Health'), p(16, 'Green Market', 940000, 'Food shopping'), p(19, 'City Cabs', 210000, 'Transport'), p(23, 'Lantern Cafe', 530000, 'Eating out'), p(1, 'Flat', 14000000, 'Rent', 'Regular'), p(8, 'Office chair', 5200000, 'Home', 'One-off'), p(20, 'Metro Electronics', 3900000, 'Other', 'Ask me'), p(3, 'Storage unit', 120, 'Bills', 'Regular', 'Outside', 'CAD', 'maple'), p(14, 'Cloud Photos', 4.99, 'Fun', 'Everyday', 'Outside', 'CAD', 'maple')];
+    })(),
+    'Regular Payments': [{ id: 'r1', name: 'Storage unit', amount: '120', currency: 'CAD', per: 'Month', account: 'maple', status: 'Yes', seen: '' }, { id: 'r2', name: 'Example Insurance', amount: '24.50', currency: 'CAD', per: 'Month', account: 'maple', status: 'Ask me', seen: last + '-24' }],
     Cash: [{ id: 'c1', date: d(-30), amount: '6000000', account: 'lotus', spread: '' }, { id: 'c2', date: d(-18), amount: '6000000', account: 'lotus', spread: '' }, { id: 'c3', date: d(-7), amount: '6000000', account: 'lotus', spread: '' }]
   };
 }
