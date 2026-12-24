@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.6.0';
+var VERSION = '0.6.1';
 // Rules for days, visa dates, limits, statements and the plan.
 // Pure functions: no Google, no screen, no clock. Shared by the page and the tests.
 var Core = (function () {
@@ -205,6 +205,7 @@ var Core = (function () {
     { key: 'setup', group: 'Budget', label: 'Set-up budget for one-offs', type: 'number', def: '' },
     { key: 'spouse', group: 'Budget', label: 'Claim the tax allowance for a husband or wife', type: 'yesno', def: 'No', only: 'tax' },
     { key: 'workMost', group: 'Budget', label: 'Most days to work in your home country in a tax year', type: 'number', def: '' },
+    { key: 'taxFiles', group: 'Budget', label: 'Link to your accountant’s files', type: 'text', def: '', help: 'Such as a Google Drive folder. It shows in the pack for the country you live in' },
     { key: 'fitness', group: 'Fitness', label: 'Show the fitness page', type: 'yesno', def: 'No' },
     { key: 'stepsAim', group: 'Fitness', label: 'Steps a day', type: 'number', def: '10000' },
     { key: 'runsAim', group: 'Fitness', label: 'Runs a week', type: 'number', def: '' },
@@ -1424,7 +1425,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
   function packLive(P) {
     var l = remitted(P), acc = [], by = {}, all_ = {}; l.forEach(function (r) { var m = r.date.slice(0, 7), a = accName(r.account) || 'Not sure'; if (acc.indexOf(a) < 0) acc.push(a); (by[m] = by[m] || {})[a] = (by[m][a] || 0) + r.own; by[m].all = (by[m].all || 0) + r.own; all_[a] = (all_[a] || 0) + r.own; all_.all = (all_.all || 0) + r.own; });
     var f = function (v) { return v ? v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '–'; };
-    return '<section><h2>Remitted to ' + h(titled(live())) + ', ' + P.year + '</h2>' + (l.length ? tb(['Month'].concat(acc.map(function (a) { return '#' + h(a); }), ['#Total']), Object.keys(by).sort().reverse().map(function (m) { return [month(m)].concat(acc.map(function (a) { return f(by[m][a]); }), [f(by[m].all)]); }), ['Total'].concat(acc.map(function (a) { return f(all_[a]); }), [f(all_.all)])) + '<p class="soft">In ' + h(set('liveMoney') === 'THB' ? 'baht' : set('liveMoney')) + '. Money counts on the day it’s spent there from an account held abroad, or the day it reaches an account held there. Cash counts in full on the day it’s taken out, with the machine’s fee.</p>' : '<p class="soft">Nothing recorded for this year yet.</p>') + '</section>';
+    return '<section><h2>Remitted to ' + h(titled(live())) + ', ' + P.year + '</h2>' + (l.length ? tb(['Month'].concat(acc.map(function (a) { return '#' + h(a); }), ['#Total']), Object.keys(by).sort().reverse().map(function (m) { return [month(m)].concat(acc.map(function (a) { return f(by[m][a]); }), [f(by[m].all)]); }), ['Total'].concat(acc.map(function (a) { return f(all_[a]); }), [f(all_.all)])) + '<p class="soft">In ' + h(set('liveMoney') === 'THB' ? 'baht' : set('liveMoney')) + '. Money counts on the day it’s spent there from an account held abroad, or the day it reaches an account held there. Cash counts in full on the day it’s taken out, with the machine’s fee.</p>' : '<p class="soft">Nothing recorded for this year yet.</p>') + (/^https:\/\//.test(set('taxFiles')) ? '<p class="noprint"><a href="' + h(set('taxFiles')) + '" target="_blank" rel="noopener">Open your accountant’s files, one for each year</a></p>' : '') + '</section>';
   }
   function packHome(P, Y) {
     var T = Core.homeTax(S, Y.home), H = Core.house(S, Y.home), pay = Core.newestFirst(Core.within(S['Pay and Interest'], Y.home)), uk = Core.same(set('home'), 'United Kingdom');

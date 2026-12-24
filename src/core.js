@@ -203,6 +203,7 @@ var Core = (function () {
     { key: 'setup', group: 'Budget', label: 'Set-up budget for one-offs', type: 'number', def: '' },
     { key: 'spouse', group: 'Budget', label: 'Claim the tax allowance for a husband or wife', type: 'yesno', def: 'No', only: 'tax' },
     { key: 'workMost', group: 'Budget', label: 'Most days to work in your home country in a tax year', type: 'number', def: '' },
+    { key: 'taxFiles', group: 'Budget', label: 'Link to your accountant’s files', type: 'text', def: '', help: 'Such as a Google Drive folder. It shows in the pack for the country you live in' },
     { key: 'fitness', group: 'Fitness', label: 'Show the fitness page', type: 'yesno', def: 'No' },
     { key: 'stepsAim', group: 'Fitness', label: 'Steps a day', type: 'number', def: '10000' },
     { key: 'runsAim', group: 'Fitness', label: 'Runs a week', type: 'number', def: '' },
