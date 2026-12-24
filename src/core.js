@@ -421,21 +421,34 @@ var Core = (function () {
     return n;
   }
   function hasSpending(s, month) { return (s.Spending || []).some(function (r) { return String(r.date).slice(0, 7) === month; }); }
-  // One month: day-to-day spending where you live, in groups, with cash spread over the days; then everything else.
+  // Which line of the month a payment there belongs to. Empty means it isn't on that page's total.
+  var DAY = ['Cash', 'Food shopping', 'Eating out', 'Transport', 'Home', 'Health', 'Phones', 'Clothes', 'Fun', 'Travel', 'Other'];
+  function lineOf(r) {
+    if (r.kind === 'Top-up') return 'Top-up'; if (r.where !== 'Inside' || r.kind === 'Leave out' || r.group === 'Fees' && !MACHINE.test(r.name)) return '';
+    if (r.kind === 'One-off' || r.kind === 'Paid ahead' || r.kind === 'Ask me') return r.kind;
+    if (r.group === 'Rent') return 'Rent'; if (r.kind === 'Regular' || r.group === 'Bills') return 'Bills';
+    return r.group === 'Fees' ? 'Cash' : DAY.indexOf(r.group) >= 0 ? r.group : 'Other';
+  }
+  // The month where you live. Every line is the sum of its payments, so the lines add up to the money brought in.
+  function ledger(s, month, today) {
+    var a = num(month + '-01'), there = daysThere(s, a, Math.min(a + monthDays(month) - 1, today)), daily = dailyBudget(s), rate = Number(setting(s, 'rate')) || 1, by = {}, local = 0, all = 0, want = { Rent: 0, Bills: 0 };
+    moves(s, month).forEach(function (r) { if (!r.line) return; by[r.line] = (by[r.line] || 0) + r.own; all += r.own; if (r.local) local += r.own; });
+    var bud = s['Budget Lines'] || []; plan(s, month).rows.forEach(function (r) { var l = bud.filter(function (b) { return b.id === r.id; })[0]; if (r.where === 'Inside' && l.per !== 'Day') want[l.group === 'Bills' ? 'Bills' : 'Rent'] += r.home * rate; });
+    var day = sum(DAY, function (k) { return by[k]; });
+    return { month: month, there: there, daily: daily, by: by, day: day, dayPlan: daily * there, perDay: there ? day / there : 0, plan: want, local: local, total: all - local, any: all !== 0 };
+  }
+  // One month: day-to-day spending where you live, in groups; then everything else.
   function spend(s, month, today) {
     var a = num(month + '-01'), b = Math.min(a + monthDays(month) - 1, today), rate = Number(setting(s, 'rate')) || 1, p = plan(s, month), daily = dailyBudget(s);
-    var rows = (s.Spending || []).filter(function (r) { return String(r.date).slice(0, 7) === month; }), there = daysThere(s, a, b), sum = {};
+    var rows = (s.Spending || []).filter(function (r) { return String(r.date).slice(0, 7) === month; }), there = daysThere(s, a, b), L = ledger(s, month, today);
     var pick = function (where, kinds) { return rows.filter(function (r) { return r.where === where && kinds.indexOf(r.kind) >= 0; }); };
     var home = function (list) { return list.reduce(function (x, r) { return x + homeMoney(s, r); }, 0); };
-    pick('Inside', ['Everyday']).forEach(function (r) { sum[r.group] = (sum[r.group] || 0) + ownMoney(s, r); });
-    var c = cash(s, today).month(month); if (c > 0.5) sum.Cash = c;
-    var groups = Object.keys(sum).map(function (g) { return { name: g, own: sum[g] }; }).sort(function (x, y) { return y.own - x.own; });
-    var day = groups.reduce(function (x, g) { return x + g.own; }, 0);
+    var groups = DAY.filter(function (g) { return L.by[g]; }).map(function (g) { return { name: g, own: L.by[g] }; }), day = L.day;
     var perDayPlan = (s['Budget Lines'] || []).filter(function (l) { return l.where === 'Inside' && l.per === 'Day'; }).map(function (l) { return l.id; });
     var fixed = p.rows.filter(function (r) { return r.where === 'Inside' && perDayPlan.indexOf(r.id) < 0; }).reduce(function (x, r) { return x + r.home; }, 0);
     var lines = [
       { name: 'Day to day', plan: daily * there / rate, actual: day / rate },
-      { name: 'Rent and bills', inside: true, plan: fixed, actual: home(pick('Inside', ['Regular'])) },
+      { name: 'Rent and bills', inside: true, plan: fixed, actual: ((L.by.Rent || 0) + (L.by.Bills || 0)) / rate },
       { name: 'outside', plan: p.outside, actual: home(pick('Outside', ['Everyday', 'Regular'])) }];
     var got = (s.Statements || []).filter(function (x) { return x.month === month; }).map(function (x) { return x.account; });
     var gone = (s.Accounts || []).filter(function (x) { return x.statements === 'Every month' && got.indexOf(x.id) < 0; });
@@ -475,10 +488,10 @@ var Core = (function () {
     var out = (s.Cash || []).filter(hit).map(function (c) {
       var f = fees.filter(function (r) { return !used[r.id] && r.date === c.date && r.account === c.account; })[0]; if (f) used[f.id] = 1;
       var row = { amount: c.amount, currency: live, paid: c.paid };
-      return { table: 'Cash', id: c.id, date: c.date, name: 'Cash' + (c.note ? ', ' + c.note : ' withdrawal'), group: 'Cash', kind: 'Cash', account: c.account, inside: true, part: '', currency: live, own: ownMoney(s, row) + (f ? ownMoney(s, f) : 0), home: homeMoney(s, row) + (f ? homeMoney(s, f) : 0), fee: f ? ownMoney(s, f) : 0, sent: !heldThere(s, c.account), local: heldThere(s, c.account) };
+      return { table: 'Cash', id: c.id, date: c.date, name: 'Cash' + (c.note ? ', ' + c.note : ' withdrawal'), group: 'Cash', kind: 'Cash', account: c.account, inside: true, part: '', currency: live, own: ownMoney(s, row) + (f ? ownMoney(s, f) : 0), home: homeMoney(s, row) + (f ? homeMoney(s, f) : 0), fee: f ? ownMoney(s, f) : 0, sent: !heldThere(s, c.account), line: 'Cash', local: heldThere(s, c.account) };
     });
     (s.Spending || []).filter(function (r) { return hit(r) && !used[r.id]; }).forEach(function (r) {
-      out.push({ table: 'Spending', id: r.id, date: r.date, name: r.name, group: r.group, kind: r.kind, account: r.account, inside: r.where === 'Inside', part: r.part || '', currency: r.currency, own: ownMoney(s, r), home: homeMoney(s, r), fee: 0, sent: remits(s, r), local: heldThere(s, r.account) });
+      out.push({ table: 'Spending', id: r.id, date: r.date, name: r.name, group: r.group, kind: r.kind, account: r.account, inside: r.where === 'Inside', part: r.part || '', currency: r.currency, own: ownMoney(s, r), home: homeMoney(s, r), fee: 0, sent: remits(s, r), line: lineOf(r), local: heldThere(s, r.account) });
     });
     return newestFirst(out);
   }
@@ -707,6 +720,6 @@ var Core = (function () {
   }
 
   return { TABLES: TABLES, SETTINGS: SETTINGS, STATUS: STATUS, num: num, iso: iso, weekday: weekday, monthDays: monthDays, nextMonth: nextMonth, same: same, yes: yes,
-    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
+    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

@@ -124,8 +124,7 @@
     var gone = st.filter(function (x) { return x.state === 'missing' || x.state === 'late'; });
     if (gone.length) { level = gone.some(function (x) { return x.state === 'late'; }) ? 2 : 1; bits.push(['uk', gone.length === 1 ? gone[0].name + ', ' + month(gone[0].month) + ': statement missing' : gone.length + ' statements missing', 'statements']); }
     var ask = Core.toConfirm(S, t); if (ask.length) { level = Math.max(level, 1); bits.push(['now', ask.length === 1 ? '1 flight to confirm' : ask.length + ' flights to confirm']); }
-    if (yesBudget()) { var odd = Core.cash(S, t).parts.filter(function (p) { return p.ask; }); if (odd.length) { level = Math.max(level, 1); bits.push(['live', 'Check a cash withdrawal', 'cash']); }
-      var ask_ = S.Spending.filter(function (r) { return r.kind === 'Ask me'; }), q = ask_.length, nr = Core.newRegular(S).length, nm = S['Regular Payments'].filter(function (r) { return r.status === 'Not mine'; }).length;
+    if (yesBudget()) { var ask_ = S.Spending.filter(function (r) { return r.kind === 'Ask me'; }), q = ask_.length, nr = Core.newRegular(S).length, nm = S['Regular Payments'].filter(function (r) { return r.status === 'Not mine'; }).length;
       if (nm) { level = 2; bits.push(['uk', nm === 1 ? 'A payment you didn’t recognise' : nm + ' payments you didn’t recognise']); }
       if (nr) { level = Math.max(level, 1); bits.push(['uk', nr === 1 ? '1 new regular payment to confirm' : nr + ' new regular payments to confirm']); }
       if (q) { level = Math.max(level, 1); bits.push([ask_.some(function (r) { return r.where === 'Inside'; }) ? 'live' : 'uk', q === 1 ? '1 payment to sort' : q + ' payments to sort']); } }
@@ -320,18 +319,18 @@
   function state(x, has) { return !has ? 'Nothing is in for this month yet, so this is the plan.' : [x.trial ? 'Trial month, so it doesn’t count.' : '', x.missing.length ? 'Not complete: no ' + h(x.missing.join(' or ')) + ' statement yet.' : ''].filter(Boolean).join(' '); }
   // One line for each payment. Tapping it opens it.
   function txTable(m, side) {
-    var home = side === 'uk', all_ = Core.moves(S, m).filter(function (r) { return home ? !r.local : r.inside || r.kind === 'Top-up'; }), pick = filt[side] || '', test = home ? function (r) { return r.inside || r.kind === 'Top-up'; } : function (r) { return r.sent; };
-    var l = all_.filter(function (r) { return !pick || test(r) === (pick === 'a'); }), names_ = home ? ['All', titled(live()), 'Not ' + titled(live())] : ['All', 'Remitted', 'Not remitted'], both = all_.some(test) && all_.some(function (r) { return !test(r); });
+    var home = side === 'uk', all_ = Core.moves(S, m).filter(function (r) { return home ? !r.local : r.inside || r.kind === 'Top-up'; }), pick = filt[side] || '', only = pick.slice(0, 5) === 'line:' ? pick.slice(5) : '', test = home ? function (r) { return r.inside || r.kind === 'Top-up'; } : function (r) { return r.sent; };
+    var l = all_.filter(function (r) { return only ? r.line === only : !pick || test(r) === (pick === 'a'); }), names_ = home ? ['All', titled(live()), 'Not ' + titled(live())] : ['All', 'Remitted', 'Not remitted'], both = all_.some(test) && all_.some(function (r) { return !test(r); });
     var open = edit.Spending || edit.Cash, t = edit.Spending ? 'Spending' : 'Cash', isNew = open && open.isNew;
     var rows = l.map(function (r) {
       if (open && !isNew && t === r.table && open.id === r.id) return '<tr><td colspan="5" class="formcell">' + rowForm(t, open) + '</td></tr>';
-      var g = home ? (r.part === 'House' ? 'House' : r.inside || r.kind === 'Top-up' ? titled(live()) : r.kind === 'Everyday' ? 'Everyday in ' + land(set('home')) : r.group) : r.group, out = r.kind === 'Leave out', reg = r.table === 'Spending' && r.kind === 'Regular' ? S['Regular Payments'].filter(function (q) { return q.account === r.account && Core.plain(q.name) === Core.plain(r.name) && (q.how === 'Direct Debit' || q.how === 'Standing order'); })[0] : null;
-      var tag = out ? tg(home ? 'Not counted' : 'Not remitted') : r.kind === 'One-off' || r.kind === 'Paid ahead' || r.kind === 'Ask me' || r.kind === 'Top-up' ? tg(r.kind === 'Ask me' ? 'Which is it?' : r.kind, 'o') : !home && !r.sent ? tg('Not remitted') : reg ? tg(reg.how) : '';
-      return { cls: 'tap' + (out ? ' off' : ''), at: 'data-row="' + r.table + '" data-id="' + h(r.id) + '"', c: [dm(r.date), '<button class="nm" data-open="' + r.table + '" data-id="' + h(r.id) + '">' + h(r.name) + '</button>' + (r.fee && !home ? ' <i>with ' + n0(r.fee) + ' fee</i>' : '') + tag + (home && r.inside ? ' <i>' + own(r.own) + '</i>' : '') + '<small>' + h([g, accName(r.account)].filter(Boolean).join(', ')) + '</small>', h(g), h(accName(r.account)), home ? p2(r.home) : r.own.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })] };
+      var g = home ? (r.part === 'House' ? 'House' : r.inside || r.kind === 'Top-up' ? titled(live()) : r.kind === 'Everyday' ? 'Everyday in ' + land(set('home')) : r.group) : r.line ? lineName(r.line, m) : r.group, out = r.kind === 'Leave out', reg = r.table === 'Spending' && r.kind === 'Regular' ? S['Regular Payments'].filter(function (q) { return q.account === r.account && Core.plain(q.name) === Core.plain(r.name) && (q.how === 'Direct Debit' || q.how === 'Standing order'); })[0] : null;
+      var tag = out ? tg(home ? 'Not counted' : 'Not remitted') : r.kind === 'Ask me' || home && (r.kind === 'One-off' || r.kind === 'Paid ahead' || r.kind === 'Top-up') ? tg(r.kind === 'Ask me' ? 'Which is it?' : r.kind, 'o') : !home && !r.sent ? tg('Not remitted') : reg ? tg(reg.how) : '';
+      return { cls: 'tap' + (out ? ' off' : ''), at: 'data-row="' + r.table + '" data-id="' + h(r.id) + '"', c: [dm(r.date), '<button class="nm" data-open="' + r.table + '" data-id="' + h(r.id) + '">' + h(r.name) + '</button>' + (r.fee && !home ? ' <i>with ' + n0(r.fee) + ' fee</i>' : '') + tag + (home && r.inside ? ' <i>' + own(r.own) + '</i>' : '') + '<small>' + h([g, accName(r.account)].filter(Boolean).join(', ')) + '</small>', h(g), h(accName(r.account)), home ? p2(r.home) : f2(r.own)] };
     });
-    var counted = l.filter(function (r) { return r.kind !== 'Leave out' && r.kind !== 'Ask me'; }), tot = Core.sum(counted, function (r) { return home ? r.home : r.sent ? r.own : 0; });
-    return '<section id="tx"><div class="row" style="justify-content:space-between"><h2>Every ' + (home ? '' : (live() === 'Thailand' ? 'Thai ' : '')) + 'transaction</h2>' + (both ? '<div class="pick">' + names_.map(function (x, i) { var v = ['', 'a', 'b'][i]; return '<button data-filt="' + v + '" data-side="' + side + '" aria-pressed="' + (pick === v) + '">' + h(x) + '</button>'; }).join('') + '</div>' : '') + '<div class="row" style="gap:8px">' + (home ? '' : '<button data-open="Cash" data-id="new">Add a withdrawal</button>') + '<button data-open="Spending" data-id="new">Add a payment</button></div></div>' + (isNew ? rowForm(t, open) : open ? '' : errors('Spending') + errors('Cash')) +
-      (l.length || open ? tb(['Date', 'What', '>Group', '>Account', home ? '#Amount' : '#' + (set('liveMoney') === 'THB' ? 'Baht' : h(set('liveMoney')))], rows, ['', home ? 'Total' : 'Remitted', '', '', home ? p2(tot) : tot.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })], 'tx') : '<p class="soft">Nothing for this month yet.</p>') + '</section>';
+    var counted = l.filter(function (r) { return r.kind !== 'Leave out' && r.kind !== 'Ask me'; }), tot = Core.sum(counted, function (r) { return home ? r.home : 0; }); if (!home) tot = Core.sum(l, function (r) { return only || r.sent ? r.own : 0; });
+    return '<section id="tx"><div class="row" style="justify-content:space-between"><h2>Every ' + (home ? '' : (live() === 'Thailand' ? 'Thai ' : '')) + (only ? 'payment: ' + h(lineName(only, m)) : 'transaction') + '</h2>' + (only ? '<div class="pick"><button data-filt="" data-side="live">Show all</button></div>' : both ? '<div class="pick">' + names_.map(function (x, i) { var v = ['', 'a', 'b'][i]; return '<button data-filt="' + v + '" data-side="' + side + '" aria-pressed="' + (pick === v) + '">' + h(x) + '</button>'; }).join('') + '</div>' : '') + '<div class="row" style="gap:8px">' + (home ? '' : '<button data-open="Cash" data-id="new">Add a withdrawal</button>') + '<button data-open="Spending" data-id="new">Add a payment</button></div></div>' + (isNew ? rowForm(t, open) : open ? '' : errors('Spending') + errors('Cash')) +
+      (l.length || open ? tb(['Date', 'What', '>Group', '>Account', home ? '#Amount' : '#' + (set('liveMoney') === 'THB' ? 'Baht' : h(set('liveMoney')))], rows, ['', home || only ? 'Total' : 'Remitted', '', '', home ? p2(tot) : f2(tot)], 'tx') : '<p class="soft">Nothing for this month yet.</p>') + '</section>';
   }
   function toSort(m, inside) {
     var l = S.Spending.filter(function (r) { return r.kind === 'Ask me' && (r.where === 'Inside') === inside; }); if (!l.length) return '';
@@ -386,19 +385,31 @@
   }
 
   // ---- The country you live in ----
+  function f2(v) { var d = 2; try { d = new Intl.NumberFormat('en-GB', { style: 'currency', currency: set('liveMoney') }).resolvedOptions().maximumFractionDigits; } catch (e) {} return v.toLocaleString('en-GB', { minimumFractionDigits: d, maximumFractionDigits: d }); }
+  // The same names are used in the month's table and in the list of payments under it.
+  function lineName(k, m) {
+    if (k === 'Paid ahead') return Core.moves(S, m).every(function (r) { return r.line !== k || r.group === 'Rent'; }) ? 'Rent paid ahead' : 'Paid ahead';
+    return { Cash: 'Cash withdrawals, with fees', 'One-off': 'One-offs', 'Ask me': 'Still to sort', 'Top-up': 'Sent to your account there' }[k] || k;
+  }
   function liveHead() {
-    var m = monthNow(), x = Core.spend(S, m, today()), has = Core.hasSpending(S, m) || Core.cash(S, today()).month(m) > 0, rent = x.lines[1], rate = Number(set('rate')) || 1, one = x.oneOff.filter(function (r) { return r.where === 'Inside'; }).reduce(function (t, r) { return t + Core.ownMoney(S, r); }, 0), p = Core.plan(S, m), cap_ = Number(set('setup')), y = Core.yearSoFar(S, m, today());
-    if (!has) return moneyHead(titled(live()), [['Day to day', n0(Core.dailyBudget(S)) + ' a day', 'The plan'], ['All of it', n0(p.inside * rate), 'Planned for the month']], state(x, false));
-    return moneyHead(titled(live()), [['Day to day', n0(x.perDay) + ' a day', x.daily ? 'Plan ' + n0(x.daily) : ''], ['Day to day, all month', n0(x.day), x.daily ? 'Plan ' + n0(x.daily * x.there) : ''], ['Rent and bills', n0(rent.actual * rate), rent.plan ? 'Plan ' + n0(rent.plan * rate) : 'Not in the plan'], ['One-offs', n0(one), cap_ && y.months ? n0(y.oneOff) + ' this year, out of ' + n0(cap_) : '']], [days(x.there) + ' there, all in ' + (set('liveMoney') === 'THB' ? 'baht' : h(set('liveMoney'))) + '.', state(x, true)].join(' '));
+    var m = monthNow(), L = Core.ledger(S, m, today()), x = Core.spend(S, m, today()), rate = Number(set('rate')) || 1;
+    if (!L.any) return moneyHead(titled(live()), [['Day to day', n0(L.daily) + ' a day', 'The plan'], ['All of it', n0(Core.plan(S, m).inside * rate), 'Planned for the month']], state(x, false));
+    return moneyHead(titled(live()), [['Day to day', n0(L.perDay) + ' a day', L.daily ? 'Plan ' + n0(L.daily) : ''], ['Day to day, all month', n0(L.day), L.daily ? 'Plan ' + n0(L.dayPlan) : ''], ['Rent', L.by.Rent ? n0(L.by.Rent) : '–', L.plan.Rent ? 'Plan ' + n0(L.plan.Rent) : 'Not in the plan'], ['Remitted', n0(L.total)]], [days(L.there) + ' there, all in ' + (set('liveMoney') === 'THB' ? 'baht' : h(set('liveMoney'))) + '.', state(x, true)].join(' '));
+  }
+  function ledgerTable(m) {
+    var L = Core.ledger(S, m, today()), amt = function (v) { return v ? (v < 0 ? '−' : '') + f2(Math.abs(v)) : '–'; }, gap_ = function (v, p) { var d = Math.round((v || 0) - p); return !p || !L.any ? '–' : !d ? '–' : '<span' + (d > 0 ? ' class="over"' : '') + '>' + (d > 0 ? '+' : '−') + n0(Math.abs(d)) + '</span>'; };
+    var row = function (k, p) { var v = L.by[k], n = h(lineName(k, m)); return [v ? '<button class="cell" data-filt="line:' + h(k) + '" data-side="live">' + n + '</button>' : n, p ? n0(p) : p === 0 ? '–' : '', amt(v), p == null ? '' : gap_(v, p)]; };
+    var rows = Core.DAY.map(function (k) { return row(k); });
+    rows.push({ cls: 'sum', c: ['Day to day, ' + days(L.there), L.dayPlan ? n0(L.dayPlan) : '–', amt(L.day), gap_(L.day, L.dayPlan)] }, row('Rent', L.plan.Rent), row('Bills', L.plan.Bills || null), row('One-off'), row('Paid ahead'));
+    if (L.by['Ask me']) rows.push(row('Ask me')); if (L.by['Top-up'] || L.local) rows.push(row('Top-up'), ['Paid from your account there, counted when it was sent', '', amt(-L.local), '']);
+    return '<section id="month"><h2>' + MON[+m.slice(5) - 1] + ', line by line</h2>' + tb(['', '#Plan', '#Spent', '#Difference'], rows, ['Remitted', '', amt(L.total), '']) + (L.any ? '<p class="soft" style="font-size:14px">Tap a line to see its payments.</p>' : '') + '</section>';
   }
   function livePage() {
-    var m = monthNow(), t = today(), x = Core.spend(S, m, t), yr = m.slice(0, 4);
-    var g = x.groups.map(function (r) { return [h(r.name === 'Cash' ? 'Cash, for the days used' : r.name), n0(r.own), x.there ? n0(r.own / x.there) : '–']; });
-    var by = [], k_ = yr + '-01', i; for (i = 0; i < 12; i++, k_ = Core.nextMonth(k_)) if (Core.broughtIn(S, k_)) by.unshift(k_); var rem = Core.broughtIn(S, yr);
-    var mm = monthRows(function (k) { var f = Core.spend(S, k, t), r = f.lines[1].actual * (Number(set('rate')) || 1); return [n0(f.perDay), n0(f.day), r ? n0(r) : '–', n0(Core.broughtIn(S, k))]; });
-    return toSort(m, true) + '<div class="pair"><section id="month"><h2>Day to day</h2>' + (g.length ? tb(['Group', '#Month', '#A day'], g, ['Total', n0(x.day), n0(x.perDay)]) : '<p class="soft">Nothing yet.</p>') + '</section>' +
+    var m = monthNow(), t = today(), yr = m.slice(0, 4), by = [], k_ = yr + '-01', i; for (i = 0; i < 12; i++, k_ = Core.nextMonth(k_)) if (Core.broughtIn(S, k_)) by.unshift(k_); var rem = Core.broughtIn(S, yr);
+    var mm = monthRows(function (k) { var L = Core.ledger(S, k, t), r = (L.by.Rent || 0) + (L.by.Bills || 0); return [n0(L.perDay), n0(L.day), r ? n0(r) : '–', n0(L.total)]; });
+    return toSort(m, true) + '<div class="pair">' + ledgerTable(m) +
       '<section id="tax"><h2>Remitted to ' + h(titled(live())) + '</h2>' + tb([(live() === 'Thailand' ? 'Tax year ' : '') + yr + (yr + '-12' < set('statementsFrom') ? ', trial' : ''), '#Amount'], by.map(function (k) { return [month(k), n0(Core.broughtIn(S, k))]; }), ['Total', n0(rem)]) + taxes() + '<div class="row"><button class="main" data-go="pack" data-to="live">' + (live() === 'Thailand' ? 'Thai agent pack' : h(titled(live())) + ' pack') + '</button></div></section></div>' +
-      (mm.length ? '<section><h2>Month by month</h2>' + tb(['Month', '#A day', '>#Day to day', '#Rent and bills', '#Remitted'], mm) + '</section>' : '') + cashList(m) + txTable(m, 'live');
+      (mm.length ? '<section><h2>Month by month</h2>' + tb(['Month', '#A day', '>#Day to day', '#Rent and bills', '#Remitted'], mm) + '</section>' : '') + txTable(m, 'live') + cashList(m);
   }
   function taxes() {
     var y = Core.taxYear(S, today()); if (!y) return '';
@@ -412,11 +423,9 @@
     return '<section id="statements"><div class="row" style="justify-content:space-between"><h2>Statements</h2>' + (gone ? '<button data-wide="Statements" aria-expanded="' + !!wide.Statements + '">' + (wide.Statements ? 'Show fewer' : 'Show all ' + st.length) + '</button>' : '') + '</div>' + errors('Statements') + (cut.length ? tb(['Month', 'Account', '#'], cut.slice().sort(function (a, b) { return a.month < b.month ? 1 : a.month > b.month ? -1 : 0; }).map(function (x) { return [month(x.month), h(x.name) + tg(tag[x.state][1] + (x.state === 'waiting' ? ', ' + date(x.due) : ''), tag[x.state][0]), '<button class="cell" data-got="' + h(x.account) + '" data-m="' + x.month + '">' + (x.state === 'in' ? 'Undo' : 'I’ve added it') + '</button>']; })) : '<p class="soft">The first ones that count are for ' + month(first) + '. They’ll be listed here when that month ends.</p>') + (gone && !wide.Statements ? '<p class="soft">The other ' + (gone === 1 ? 'one is' : gone + ' are') + ' in.</p>' : '') + '</section>';
   }
   function cashList(m) {
-    var c = Core.cash(S, today()), a = Core.num(m + '-01'), b = a + Core.monthDays(m), asks = c.parts.filter(function (p) { return p.ask; }).map(function (p) {
-      return '<div class="ask" style="background:var(--pale)"><h3>' + own(p.amount) + ' from ' + date(p.from) + ' lasted ' + days(p.on.length) + '</h3><div>That’s ' + own(p.daily) + ' a day, and your usual is about ' + own(p.usual) + '. Shall I spread it together with the next withdrawal?</div><div class="row"><button class="main" data-spread="With the next" data-ids="' + h(p.ask.join(',')) + '">Yes, together</button><button data-spread="On its own" data-ids="' + h(p.ask.join(',')) + '">No, it’s right</button></div></div>';
-    }).join('');
+    var c = Core.cash(S, today()), a = Core.num(m + '-01'), b = a + Core.monthDays(m);
     var l = c.parts.filter(function (p) { return p.open ? p.from < b || m === Core.iso(today()).slice(0, 7) : p.from < b && p.to > a; }).reverse();
-    return asks || l.length ? '<section id="cash"><h2>How long the cash lasted</h2>' + asks + (l.length ? tb(['Taken out', '#Amount', 'Lasted', '#A day'], l.map(function (p) { return [dm(Core.iso(p.from)), n0(p.amount), p.open ? 'About ' + n0(p.left) + ' left' : days(p.on.length), n0(p.daily)]; })) : '') + '</section>' : '';
+    return l.length ? '<section id="cash"><h2>How long the cash lasted</h2>' + (l.length ? tb(['Taken out', '#Amount', 'Lasted', '#A day'], l.map(function (p) { return [dm(Core.iso(p.from)), n0(p.amount), p.open ? 'About ' + n0(p.left) + ' left' : days(p.on.length), n0(p.daily)]; })) : '') + '</section>' : '';
   }
 
   // ---- The house ----
@@ -613,7 +622,7 @@
     var f = S.Flights.filter(function (x) { return x.status === 'Booked' && Core.num(x.leave) >= today(); }).sort(flightOrder).slice(0, 3);
     return '<section><h2>Next flights</h2><div class="list">' + (f.map(function (x) { return '<div><div><h3>' + h(cap(land(x.from))) + ' to ' + h(land(x.to)) + '</h3><div>' + h(cap(who(Core.people(x)))) + (x.flight ? ', ' + h(x.flight) : '') + '</div>' + flightWhen(x) + '</div></div>'; }).join('') || '<p class="soft">Nothing booked.</p>') + '</div><div><button class="main" data-edit="new">Add a flight</button></div></section>';
   }
-  function go(v, to) { view = v; edit = {}; errs = {}; if (v === 'pack') packKind = to || packKind; else if (v === 'live' && to === 'month') shown = ''; draw(); scrollTo(0, 0); var e = to && to !== 'month' && v !== 'pack' && $(to); if (e) e.scrollIntoView({ block: 'start' }); }
+  function go(v, to) { view = v; edit = {}; errs = {}; filt = {}; if (v === 'pack') packKind = to || packKind; else if (v === 'live' && to === 'month') shown = ''; draw(); scrollTo(0, 0); var e = to && to !== 'month' && v !== 'pack' && $(to); if (e) e.scrollIntoView({ block: 'start' }); }
   function read(form) { var o = {}; [].forEach.call(form.elements, function (e) { if (!e.name) return; if (e.type === 'checkbox') { o.people = o.people || []; if (e.checked) o.people.push(e.value); } else o[e.name] = e.value.trim(); }); if (o.people) o.people = o.people.join(', '); return o; }
   function keep(form) { var t = form.dataset.form === 'flight' ? 'Flights' : form.dataset.t; if (t && edit[t]) Object.assign(edit[t], read(form)); return t; }
   function put(t, row, done) { var r = copy(row), isNew = r.isNew; delete r.isNew; delete r.home; store(t, isNew ? S[t].concat(r) : S[t].map(function (x) { return x.id === r.id ? r : x; }), done); }
@@ -637,9 +646,9 @@
     else if (d.open) { errs = {}; edit = {}; if (d.view) view = d.view; edit[d.open] = d.id === 'new' ? Object.assign(blank(d.open), d.area ? { area: d.area, home: d.area } : {}) : copy(S[d.open].filter(function (r) { return r.id === d.id; })[0]); draw(); var f = document.querySelector('form[data-t="' + d.open + '"]'); if (f) f.scrollIntoView({ block: 'nearest' }); }
     else if (d.cancel) { delete edit[d.cancel]; delete errs[d.cancel]; draw(); }
     else if (d.drop || d.remove) { var t = d.drop ? 'Flights' : d.remove, id = edit[t].id; if (!edit.sure) { edit.sure = true; return draw(); } edit.sure = false; store(t, S[t].filter(function (r) { return r.id !== id; })); }
-    else if (d.month) { var m = monthNow(); shown = d.month === '1' ? Core.nextMonth(m) : Core.iso(Core.num(m + '-01') - 1).slice(0, 7); draw(); }
-    else if (d.show) { shown = d.show; edit = {}; draw(); scrollTo(0, 0); }
-    else if (d.filt != null) { filt[d.side] = d.filt; draw(); }
+    else if (d.month) { var m = monthNow(); filt = {}; shown = d.month === '1' ? Core.nextMonth(m) : Core.iso(Core.num(m + '-01') - 1).slice(0, 7); draw(); }
+    else if (d.show) { shown = d.show; filt = {}; edit = {}; draw(); scrollTo(0, 0); }
+    else if (d.filt != null) { filt[d.side] = d.filt; draw(); var tx = $('tx'); if (tx && d.filt.slice(0, 5) === 'line:') tx.scrollIntoView({ block: 'start' }); }
     else if (d.set != null) { errs = {}; if (d.view) view = d.view; edit = d.set ? { settings: d.set } : {}; draw(); var sf = document.querySelector('form[data-form=settings]'); if (sf) sf.scrollIntoView({ block: 'nearest' }); }
     else if (d.fit) { fitYear = d.fit; draw(); }
     else if (d.tax) { taxAt = d.tax; edit = {}; draw(); }
@@ -650,10 +659,9 @@
     else if (d.kind) store('Spending', S.Spending.map(function (r) { return r.id === d.id ? Object.assign({}, r, { kind: d.kind }) : r; }));
     else if (d.reg) { var g = Core.newRegular(S)[+d.n]; if (!g) return draw(); store('Regular Payments', g.row ? S['Regular Payments'].map(function (r) { return r.id === g.row.id ? Object.assign({}, r, { status: d.reg }) : r; }) : S['Regular Payments'].concat({ id: newId(), name: g.name, amount: g.amount, currency: g.currency, per: 'Month', account: g.account, status: d.reg, seen: g.seen })); }
     else if (d.regid) store('Regular Payments', S['Regular Payments'].map(function (r) { return r.id === d.regid ? Object.assign({}, r, { status: 'Not regular' }) : r; }));
-    else if (d.spread) { var ids = d.ids.split(','); store('Cash', S.Cash.map(function (x) { return ids.indexOf(x.id) >= 0 ? Object.assign({}, x, { spread: d.spread }) : x; })); }
     else if (d.got) { var has = S.Statements.some(function (x) { return x.account === d.got && x.month === d.m; }); store('Statements', has ? S.Statements.filter(function (x) { return !(x.account === d.got && x.month === d.m); }) : S.Statements.concat({ id: newId(), account: d.got, month: d.m, added: Core.iso(today()) })); }
   });
-  document.addEventListener('change', function (e) { if (e.target.id !== 'mpick') return; shown = e.target.value; edit = {}; draw(); });
+  document.addEventListener('change', function (e) { if (e.target.id !== 'mpick') return; shown = e.target.value; filt = {}; edit = {}; draw(); });
   function blank(t) {
     var r = { id: newId(), isNew: true };
     return Object.assign(r, { People: { start: set('home'), report: 'No' }, Cash: { date: Core.iso(today()), spread: '' }, Spending: { date: Core.iso(today()), currency: set(view === 'uk' ? 'homeMoney' : 'liveMoney'), where: view === 'uk' ? 'Outside' : 'Inside', group: 'Other', kind: 'Everyday' }, 'Regular Payments': { currency: set('homeMoney'), per: 'Month', status: 'Yes' }, Limits: { country: set('home'), kind: 'No more than', count: 'Every day' }, Accounts: { where: 'Inside', currency: set('homeMoney'), statements: 'Every month', due: '3' }, House: { date: Core.iso(today()), kind: 'Rent' }, 'Pay and Interest': { date: Core.iso(today()), kind: 'Pay' }, 'Days Worked': { date: Core.iso(today()) }, 'Key Dates': { area: 'House', again: 'Every year' }, 'Budget Lines': { where: 'Inside', currency: set('liveMoney'), per: 'Month' } }[t]);

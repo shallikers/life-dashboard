@@ -60,3 +60,13 @@ test('payslips run by the home tax year, newest first, with gaps shown', () => {
   s['Pay and Interest'] = [p('b', '2027-08-31')]; assert.deepEqual(C.payslips(s, y, C.num('2027-09-10')).list.map(x => x.month), ['2027-08']);
   s['Pay and Interest'] = []; assert.equal(C.payslips(s, y, C.num('2027-09-10')), null);
 });
+test('the lines of the month add up to the list of payments, whatever is in it', () => {
+  const s = base(); s['Budget Lines'] = [{ id: 'd', name: 'Day', where: 'Inside', amount: '1000', currency: 'THB', per: 'Day' }, { id: 'r', name: 'Rent', where: 'Inside', amount: '20000', currency: 'THB', per: 'Month', group: 'Rent' }];
+  s.Cash = [{ id: 'c', date: '2027-02-10', amount: '9000', account: 'card' }, { id: 'c2', date: '2027-02-27', amount: '1000', account: 'local' }];
+  s.Spending = [sp('2027-02-10', 'ATM fee', 250, { group: 'Fees' }), sp('2027-02-12', 'ATM fee', 150, { group: 'Fees' }), sp('2027-02-01', 'Transfer fee', 30, { group: 'Fees' }), sp('2027-02-02', 'Shop', 499.25), sp('2027-02-02', 'Shop', -99.25), sp('2027-02-03', 'Flat', 20000, { group: 'Rent', kind: 'Regular' }), sp('2027-02-04', 'Power', 900, { group: 'Bills', kind: 'Regular' }), sp('2027-02-05', 'Chair', 3000, { group: 'Home', kind: 'One-off' }), sp('2027-02-06', 'Flat, March', 20000, { group: 'Rent', kind: 'Paid ahead' }), sp('2027-02-07', 'What is it', 77, { kind: 'Ask me' }), sp('2027-02-08', 'Odd', 5, { group: 'Family' }), sp('2027-02-09', 'Round-ups', 332, { kind: 'Leave out' }), sp('2027-02-11', 'To local', 100, home({ kind: 'Top-up' })), sp('2027-02-14', 'Market', 600, { account: 'local' })];
+  const L = C.ledger(s, '2027-02', C.num('2027-03-10')), m = C.moves(s, '2027-02').filter(r => r.line);
+  for (const k of Object.keys(L.by)) near(L.by[k], C.sum(m.filter(r => r.line === k), r => r.own));
+  near(L.by.Cash, 10400); near(L.by['Food shopping'], 1000); near(L.by.Other, 5); near(L.day, 11405); near(L.dayPlan, 28000); near(L.plan.Rent, 20000); near(L.perDay, 11405 / 28); near(L.local, 1600);
+  near(L.total, C.sum(m.filter(r => r.sent), r => r.own)); near(L.total, C.broughtIn(s, '2027-02'));
+  near(L.total, C.sum(Object.values(L.by), v => v) - L.local); near(C.spend(s, '2027-02', C.num('2027-03-10')).day, L.day);
+});

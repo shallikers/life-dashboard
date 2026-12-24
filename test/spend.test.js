@@ -9,13 +9,12 @@ const base = () => ({ Settings: [['home', A], ['live', B], ['first', '2030-01-01
   Cash: [{ id: 'c1', date: '2030-01-06', amount: '9000' }, { id: 'c2', date: '2030-01-25', amount: '7000' }], 'Regular Payments': [],
   Spending: [P('2030-01-08', 'Shop', 2000, 'Food shopping'), P('2030-01-09', 'Shop', -500, 'Food shopping'), P('2030-01-10', 'Bistro', 3000, 'Eating out'), P('2030-01-11', 'Desk', 8000, 'Home', 'One-off'), P('2030-01-12', 'Gadget', 6000, 'Other', 'Ask me'), P('2030-01-12', 'Flat', 5000, 'Rent', 'Regular'),
     P('2030-01-13', 'Next six months', 30000, 'Rent', 'Paid ahead'), P('2030-01-14', 'Savings', 9999, 'Other', 'Leave out'), P('2030-01-14', 'Phone', 12, 'Phones', 'Regular', 'Outside', 'CAD', 'm'), P('2030-01-14', 'Book', 5, 'Fun', 'Everyday', 'Outside', 'CAD', 'm')] });
-test('a month: days there, groups, cash spread, everything in its place', () => {
+test('a month: days there, groups, cash as taken out, everything in its place', () => {
   const x = C.spend(base(), '2030-01', n('2030-02-10'));
   assert.equal(x.there, 21); // 6 to 14 and 20 to 31
   const g = Object.fromEntries(x.groups.map(y => [y.name, Math.round(y.own)]));
   assert.equal(g['Food shopping'], 1500); assert.equal(g['Eating out'], 3000); assert.equal(g.Home, undefined);
-  // 9000 over 14 days there (6 to 14, 20 to 24), then the open one at the usual 643 a day, capped, for 25 to 31
-  assert.equal(g.Cash, Math.round(9000 + 7 * Math.min(9000 / 14, 7000 / 17)));
+  assert.equal(g.Cash, 16000); assert.equal(Math.round(x.perDay * 21), 20500);
   assert.equal(x.lines[0].plan, 210); assert.equal(x.lines[1].actual, 50); assert.equal(x.lines[1].plan, 50); assert.equal(x.lines[2].actual, 17); assert.equal(x.lines[2].plan, 40);
   assert.equal(x.ask.length, 1); assert.equal(x.oneOff.length, 1); assert.equal(x.ahead.length, 1); assert.equal(x.trial, true); assert.deepEqual(x.missing, ['Maple']); assert.equal(x.complete, false);
   const s = base(); s.Accounts[0].where = 'Inside'; s.Accounts[1].where = 'Outside'; assert.deepEqual(C.spend(s, '2030-01', n('2030-02-10')).lines.map(l => l.known), [true, true, false]);
