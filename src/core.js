@@ -422,7 +422,7 @@ var Core = (function () {
   }
   function hasSpending(s, month) { return (s.Spending || []).some(function (r) { return String(r.date).slice(0, 7) === month; }); }
   // Which line of the month a payment there belongs to. Empty means it isn't on that page's total.
-  var DAY = ['Cash', 'Food shopping', 'Eating out', 'Transport', 'Home', 'Health', 'Phones', 'Clothes', 'Fun', 'Travel', 'Other'];
+  var DAY = ['Cash', 'Food shopping', 'Eating out', 'Transport', 'Home', 'Clothes', 'Phones', 'Health', 'Fun', 'Travel', 'Other'];
   function lineOf(r) {
     if (r.kind === 'Top-up') return 'Top-up'; if (r.where !== 'Inside' || r.kind === 'Leave out' || r.group === 'Fees' && !MACHINE.test(r.name)) return '';
     if (r.kind === 'One-off' || r.kind === 'Paid ahead' || r.kind === 'Ask me') return r.kind;
@@ -437,6 +437,14 @@ var Core = (function () {
     var day = sum(DAY, function (k) { return by[k]; });
     return { month: month, there: there, daily: daily, by: by, day: day, dayPlan: daily * there, perDay: there ? day / there : 0, plan: want, local: local, total: all - local, any: all !== 0 };
   }
+  // Day to day against the budget over the last 12 months. A month waits for its statements, and only finished months count in the year so far.
+  function variance(s, year, today) {
+    var first = setting(s, 'statementsFrom'), out = { year: year, list: [], there: 0, day: 0, plan: 0 };
+    months(s, today, 12).forEach(function (q) { var m = q.month, L = ledger(s, m, today); if (!L.any) return; var x = { month: m, there: L.there, day: L.day, plan: L.dayPlan, perDay: L.perDay, daily: L.daily, trial: m < first, waiting: !spend(s, m, today).lines[0].known }; out.list.unshift(x); if (!x.trial && !x.waiting && m.slice(0, 4) === year) { out.there += x.there; out.day += x.day; out.plan += x.plan; } });
+    out.perDay = out.there ? out.day / out.there : 0; out.daily = out.there ? out.plan / out.there : 0; return out;
+  }
+  // Whole numbers that still add up to the rounded total.
+  function whole(l) { var t = Math.round(sum(l, function (v) { return v; })), f = l.map(Math.floor), n = t - sum(f, function (v) { return v; }); l.map(function (v, i) { return [v - f[i], i]; }).sort(function (a, b) { return b[0] - a[0]; }).slice(0, n).forEach(function (x) { f[x[1]]++; }); return f; }
   // One month: day-to-day spending where you live, in groups; then everything else.
   function spend(s, month, today) {
     var a = num(month + '-01'), b = Math.min(a + monthDays(month) - 1, today), rate = Number(setting(s, 'rate')) || 1, p = plan(s, month), daily = dailyBudget(s);
@@ -720,6 +728,6 @@ var Core = (function () {
   }
 
   return { TABLES: TABLES, SETTINGS: SETTINGS, STATUS: STATUS, num: num, iso: iso, weekday: weekday, monthDays: monthDays, nextMonth: nextMonth, same: same, yes: yes,
-    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
+    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, variance: variance, whole: whole, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

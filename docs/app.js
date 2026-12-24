@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.6.3';
+var VERSION = '0.6.4';
 // Rules for days, visa dates, limits, statements and the plan.
 // Pure functions: no Google, no screen, no clock. Shared by the page and the tests.
 var Core = (function () {
@@ -424,7 +424,7 @@ var Core = (function () {
   }
   function hasSpending(s, month) { return (s.Spending || []).some(function (r) { return String(r.date).slice(0, 7) === month; }); }
   // Which line of the month a payment there belongs to. Empty means it isn't on that page's total.
-  var DAY = ['Cash', 'Food shopping', 'Eating out', 'Transport', 'Home', 'Health', 'Phones', 'Clothes', 'Fun', 'Travel', 'Other'];
+  var DAY = ['Cash', 'Food shopping', 'Eating out', 'Transport', 'Home', 'Clothes', 'Phones', 'Health', 'Fun', 'Travel', 'Other'];
   function lineOf(r) {
     if (r.kind === 'Top-up') return 'Top-up'; if (r.where !== 'Inside' || r.kind === 'Leave out' || r.group === 'Fees' && !MACHINE.test(r.name)) return '';
     if (r.kind === 'One-off' || r.kind === 'Paid ahead' || r.kind === 'Ask me') return r.kind;
@@ -439,6 +439,14 @@ var Core = (function () {
     var day = sum(DAY, function (k) { return by[k]; });
     return { month: month, there: there, daily: daily, by: by, day: day, dayPlan: daily * there, perDay: there ? day / there : 0, plan: want, local: local, total: all - local, any: all !== 0 };
   }
+  // Day to day against the budget over the last 12 months. A month waits for its statements, and only finished months count in the year so far.
+  function variance(s, year, today) {
+    var first = setting(s, 'statementsFrom'), out = { year: year, list: [], there: 0, day: 0, plan: 0 };
+    months(s, today, 12).forEach(function (q) { var m = q.month, L = ledger(s, m, today); if (!L.any) return; var x = { month: m, there: L.there, day: L.day, plan: L.dayPlan, perDay: L.perDay, daily: L.daily, trial: m < first, waiting: !spend(s, m, today).lines[0].known }; out.list.unshift(x); if (!x.trial && !x.waiting && m.slice(0, 4) === year) { out.there += x.there; out.day += x.day; out.plan += x.plan; } });
+    out.perDay = out.there ? out.day / out.there : 0; out.daily = out.there ? out.plan / out.there : 0; return out;
+  }
+  // Whole numbers that still add up to the rounded total.
+  function whole(l) { var t = Math.round(sum(l, function (v) { return v; })), f = l.map(Math.floor), n = t - sum(f, function (v) { return v; }); l.map(function (v, i) { return [v - f[i], i]; }).sort(function (a, b) { return b[0] - a[0]; }).slice(0, n).forEach(function (x) { f[x[1]]++; }); return f; }
   // One month: day-to-day spending where you live, in groups; then everything else.
   function spend(s, month, today) {
     var a = num(month + '-01'), b = Math.min(a + monthDays(month) - 1, today), rate = Number(setting(s, 'rate')) || 1, p = plan(s, month), daily = dailyBudget(s);
@@ -722,7 +730,7 @@ var Core = (function () {
   }
 
   return { TABLES: TABLES, SETTINGS: SETTINGS, STATUS: STATUS, num: num, iso: iso, weekday: weekday, monthDays: monthDays, nextMonth: nextMonth, same: same, yes: yes,
-    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
+    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, variance: variance, whole: whole, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 
@@ -925,7 +933,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
 // The page. Everything is kept on this device first, so it opens at once and works offline.
 // If a Google Sheet is connected, changes go there when you're signed in.
 (function () {
-  var KEY = 'life-dashboard-1', D = null, S = null, view = 'now', edit = {}, errs = {}, busy = false, clashes = [], note = '', can = true, shown = '', wide = {}, fitYear = '', taxAt = null, packYear = '', packKind = 'uk', filt = {};
+  var KEY = 'life-dashboard-1', D = null, S = null, view = 'now', edit = {}, errs = {}, busy = false, clashes = [], note = '', can = true, shown = '', wide = {}, fitYear = '', taxAt = null, packYear = '', packKind = 'uk', filt = {}, chartBy = 'day';
   var $ = function (id) { return document.getElementById(id); };
   var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -1238,7 +1246,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
     return '<div class="mo"><button data-month="-1"' + (m <= a ? ' disabled' : '') + '>‹ Earlier</button><select id="mpick" aria-label="Month">' + l.map(function (y) { return '<option value="' + y + '"' + (y === m ? ' selected' : '') + '>' + month(y) + '</option>'; }).join('') + '</select><button data-month="1">Later ›</button></div>';
   }
   function moneyHead(title, sums, notes) {
-    return '<div class="ttl"><h1>' + h(title) + ' in ' + MON[+monthNow().slice(5) - 1] + '</h1>' + monthPick() + '</div>' + (notes ? '<div class="notes">' + notes + '</div>' : '') + '<div class="sums">' + sums.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + x[1] + '</b>' + (x[2] ? '<span>' + x[2] + '</span>' : '') + '</div>'; }).join('') + '</div>';
+    return '<div class="ttl"><h1>' + h(title) + ' in ' + MON[+monthNow().slice(5) - 1] + '</h1>' + monthPick() + '</div>' + (notes ? '<div class="notes">' + notes + '</div>' : '') + (sums.length ? '<div class="sums">' + sums.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + x[1] + '</b>' + (x[2] ? '<span>' + x[2] + '</span>' : '') + '</div>'; }).join('') + '</div>' : '');
   }
   function state(x, has) { return !has ? 'Nothing is in for this month yet, so this is the plan.' : [x.trial ? 'Trial month, so it doesn’t count.' : '', x.missing.length ? 'Not complete: no ' + h(x.missing.join(' or ')) + ' statement yet.' : ''].filter(Boolean).join(' '); }
   // One line for each payment. Tapping it opens it.
@@ -1253,7 +1261,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
       return { cls: 'tap' + (out ? ' off' : ''), at: 'data-row="' + r.table + '" data-id="' + h(r.id) + '"', c: [dm(r.date), '<button class="nm" data-open="' + r.table + '" data-id="' + h(r.id) + '">' + h(r.name) + '</button>' + (r.fee && !home ? ' <i>with ' + n0(r.fee) + ' fee</i>' : '') + tag + (home && r.inside ? ' <i>' + own(r.own) + '</i>' : '') + '<small>' + h([g, accName(r.account)].filter(Boolean).join(', ')) + '</small>', h(g), h(accName(r.account)), home ? p2(r.home) : f2(r.own)] };
     });
     var counted = l.filter(function (r) { return r.kind !== 'Leave out' && r.kind !== 'Ask me'; }), tot = Core.sum(counted, function (r) { return home ? r.home : 0; }); if (!home) tot = Core.sum(l, function (r) { return only || r.sent ? r.own : 0; });
-    return '<section id="tx"><div class="row" style="justify-content:space-between"><h2>Every ' + (home ? '' : (live() === 'Thailand' ? 'Thai ' : '')) + (only ? 'payment: ' + h(lineName(only, m)) : 'transaction') + '</h2>' + (only ? '<div class="pick"><button data-filt="" data-side="live">Show all</button></div>' : both ? '<div class="pick">' + names_.map(function (x, i) { var v = ['', 'a', 'b'][i]; return '<button data-filt="' + v + '" data-side="' + side + '" aria-pressed="' + (pick === v) + '">' + h(x) + '</button>'; }).join('') + '</div>' : '') + '<div class="row" style="gap:8px">' + (home ? '' : '<button data-open="Cash" data-id="new">Add a withdrawal</button>') + '<button data-open="Spending" data-id="new">Add a payment</button></div></div>' + (isNew ? rowForm(t, open) : open ? '' : errors('Spending') + errors('Cash')) +
+    return '<section id="tx"><div class="row" style="justify-content:space-between"><h2>Every ' + (home ? '' : (live() === 'Thailand' ? 'Thai ' : '')) + (only ? 'payment: ' + h(lineName(only, m)) : 'transaction' + (home ? '' : inMonth(m))) + '</h2>' + (only ? '<div class="pick"><button data-filt="" data-side="live">Show all</button></div>' : both ? '<div class="pick">' + names_.map(function (x, i) { var v = ['', 'a', 'b'][i]; return '<button data-filt="' + v + '" data-side="' + side + '" aria-pressed="' + (pick === v) + '">' + h(x) + '</button>'; }).join('') + '</div>' : '') + '<div class="row" style="gap:8px">' + (home ? '' : '<button data-open="Cash" data-id="new">Add a withdrawal</button>') + '<button data-open="Spending" data-id="new">Add a payment</button></div></div>' + (isNew ? rowForm(t, open) : open ? '' : errors('Spending') + errors('Cash')) +
       (l.length || open ? tb(['Date', 'What', '>Group', '>Account', home ? '#Amount' : '#' + (set('liveMoney') === 'THB' ? 'Baht' : h(set('liveMoney')))], rows, ['', home || only ? 'Total' : 'Remitted', '', '', home ? p2(tot) : f2(tot)], 'tx') : '<p class="soft">Nothing for this month yet.</p>') + '</section>';
   }
   function toSort(m, inside) {
@@ -1316,24 +1324,57 @@ if (typeof module !== 'undefined') module.exports = demoData;
     return { Cash: 'Cash withdrawals, with fees', 'One-off': 'One-offs', 'Ask me': 'Still to sort', 'Top-up': 'Sent to your account there' }[k] || k;
   }
   function liveHead() {
-    var m = monthNow(), L = Core.ledger(S, m, today()), x = Core.spend(S, m, today()), rate = Number(set('rate')) || 1;
-    if (!L.any) return moneyHead(titled(live()), [['Day to day', n0(L.daily) + ' a day', 'The plan'], ['All of it', n0(Core.plan(S, m).inside * rate), 'Planned for the month']], state(x, false));
-    return moneyHead(titled(live()), [['Day to day', n0(L.perDay) + ' a day', L.daily ? 'Plan ' + n0(L.daily) : ''], ['Day to day, all month', n0(L.day), L.daily ? 'Plan ' + n0(L.dayPlan) : ''], ['Rent', L.by.Rent ? n0(L.by.Rent) : '–', L.plan.Rent ? 'Plan ' + n0(L.plan.Rent) : 'Not in the plan'], ['Remitted', n0(L.total)]], [days(L.there) + ' there, all in ' + (set('liveMoney') === 'THB' ? 'baht' : h(set('liveMoney'))) + '.', state(x, true)].join(' '));
+    var m = monthNow(), L = Core.ledger(S, m, today()), x = Core.spend(S, m, today());
+    return moneyHead(titled(live()), [], [(L.any ? days(L.there) + ' there, all in ' : 'All in ') + (set('liveMoney') === 'THB' ? 'baht' : h(set('liveMoney'))) + '.', state(x, L.any)].join(' '));
   }
-  function ledgerTable(m) {
-    var L = Core.ledger(S, m, today()), amt = function (v) { return v ? (v < 0 ? '−' : '') + f2(Math.abs(v)) : '–'; }, gap_ = function (v, p) { var d = Math.round((v || 0) - p); return !p || !L.any ? '–' : !d ? '–' : '<span' + (d > 0 ? ' class="over"' : '') + '>' + (d > 0 ? '+' : '−') + n0(Math.abs(d)) + '</span>'; };
-    var row = function (k, p) { var v = L.by[k], n = h(lineName(k, m)); return [v ? '<button class="cell" data-filt="line:' + h(k) + '" data-side="live">' + n + '</button>' : n, p ? n0(p) : p === 0 ? '–' : '', amt(v), p == null ? '' : gap_(v, p)]; };
-    var rows = Core.DAY.map(function (k) { return row(k); });
-    rows.push({ cls: 'sum', c: ['Day to day, ' + days(L.there), L.dayPlan ? n0(L.dayPlan) : '–', amt(L.day), gap_(L.day, L.dayPlan)] }, row('Rent', L.plan.Rent), row('Bills', L.plan.Bills || null), row('One-off'), row('Paid ahead'));
-    if (L.by['Ask me']) rows.push(row('Ask me')); if (L.by['Top-up'] || L.local) rows.push(row('Top-up'), ['Paid from your account there, counted when it was sent', '', amt(-L.local), '']);
-    return '<section id="month"><h2>' + MON[+m.slice(5) - 1] + ', line by line</h2>' + tb(['', '#Plan', '#Spent', '#Difference'], rows, ['Remitted', '', amt(L.total), '']) + (L.any ? '<p class="soft" style="font-size:14px">Tap a line to see its payments.</p>' : '') + '</section>';
+  // Under the budget is green, over it is red.
+  function vary(v, p) { var d = Math.round(v) - Math.round(p); return !p ? '–' : !d ? '0' : '<span class="' + (d > 0 ? 'over' : 'under') + '">' + (d > 0 ? '+' : '−') + fit(Math.abs(d)) + '</span>'; }
+  function inMonth(m) { return ' in ' + MON[+m.slice(5) - 1]; }
+  function budgetTable(m) {
+    var L = Core.ledger(S, m, today()), row = function (n, p, v) { return [n, p ? n0(p) : '–', L.any ? n0(v) : '–', L.any ? vary(v, p) : '–']; };
+    var rows = [row('Day to day, a day', L.daily, L.perDay), row('Day to day, month', L.dayPlan, L.day), row('Rent, month', L.plan.Rent, L.by.Rent || 0)]; if (L.plan.Bills) rows.push(row('Bills, month', L.plan.Bills, L.by.Bills || 0));
+    return '<section id="month"><h2>Against the budget' + inMonth(m) + '</h2>' + tb(['', '#Budget', '#Spent', '#Variance'], rows) + (L.by['One-off'] ? '<p class="soft" style="font-size:14px">One-offs, not in the budget: ' + n0(L.by['One-off']) + '</p>' : '') + '</section>';
+  }
+  function short(v) { var a = Math.abs(v); return (v < 0 ? '−' : '') + (a >= 1e6 ? (a / 1e6).toFixed(a >= 1e8 ? 0 : a >= 1e7 ? 1 : 2) + 'm' : a >= 10000 ? (a / 1000).toFixed(a >= 1e5 ? 0 : 1).replace(/\.0$/, '') + 'k' : n0(a)); }
+  // On a narrow screen, millions are shortened so the table still fits.
+  function fit(v) { return Math.abs(v) < 1e6 ? n0(v) : '<span class="wide">' + n0(v) + '</span><span class="slim">' + short(v) + '</span>'; }
+  // One bar a month for what was spent, oldest on the left, with the budget as a line across them. Red is the part over the budget.
+  function varianceChart(V, m) {
+    var by = chartBy, l = V.list.slice().reverse(), sp = l.map(function (x) { return by === 'day' ? x.perDay : x.day; }), bu = l.map(function (x) { return by === 'day' ? x.daily : x.plan; }), top = Math.max.apply(null, sp.concat(bu, 1)), H = 200, P = 22, y = function (v) { return P + H - Math.max(0, v) / top * H; };
+    var same_ = bu.every(function (v) { return Math.round(v) === Math.round(bu[0]); });
+    var bars = l.map(function (x, i) {
+      var d = Math.round(sp[i]) - Math.round(bu[i]), a = y(sp[i]), b = y(bu[i]), say_ = month(x.month) + ': spent ' + n0(sp[i]) + (by === 'day' ? ' a day' : '') + ', budget ' + n0(bu[i]) + ', ' + (d ? n0(Math.abs(d)) + (d > 0 ? ' over' : ' under') : 'on budget') + '.', cap_ = Math.min(a, b) - 19;
+      return '<button class="vb' + (x.month === m && l.length > 1 ? ' on' : '') + (x.trial ? ' tr' : '') + '" ' + 'data-show="' + x.month + '" data-tip="' + h(say_) + '" aria-label="' + h(say_) + '"><i class="s" style="top:' + (d > 0 ? b : a).toFixed(1) + 'px;height:' + (P + H - (d > 0 ? b : a)).toFixed(1) + 'px"></i>' + (d > 0 ? '<i class="o" style="top:' + a.toFixed(1) + 'px;height:' + (b - a).toFixed(1) + 'px"></i>' : '') + '<u style="top:' + b.toFixed(1) + 'px"></u><b style="top:' + (d > 0 ? a - 19 : cap_).toFixed(1) + 'px">' + (by === 'day' ? n0(sp[i]) : short(sp[i])) + '</b><span>' + MON[+x.month.slice(5) - 1].slice(0, 3) + '</span></button>';
+    }).join('');
+    return '<div class="row" style="justify-content:space-between"><h3>' + (by === 'day' ? 'Spent a day' : 'Spent in the month') + '</h3><div class="pick">' + [['day', 'By day'], ['month', 'By month']].map(function (x) { return '<button data-by="' + x[0] + '" aria-pressed="' + (by === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div></div>' +
+      '<div class="vc' + (l.length > 8 ? ' many' : '') + '" style="height:' + (H + P + 26) + 'px">' + bars + '</div><div class="key"><span><i class="s"></i>Spent</span><span><i class="o"></i>Over the budget</span><span><u></u>Budget' + (same_ && bu.length ? ', ' + n0(bu[0]) + (by === 'day' ? ' a day' : '') : by === 'month' ? ', for the days you were there' : '') + '</span></div><p class="tip soft" aria-live="polite"></p>';
+  }
+  function varianceTable(m) {
+    var now = Core.iso(today()).slice(0, 4), V = Core.variance(S, now, today()), row = function (x) { return [n0(x.perDay), vary(x.perDay, x.daily), fit(x.day), vary(x.day, x.plan)]; }; if (!V.list.length) return '';
+    if (!V.there) V = Core.variance(S, V.list[0].month.slice(0, 4), today()); // early in January, last year is the one to show
+    var rows = V.list.map(function (x) { var n = MON[+x.month.slice(5) - 1].slice(0, 3) + ' ' + x.month.slice(0, 4); return { cls: x.month === m ? 'cur' : '', c: ['<button class="cell" data-show="' + x.month + '">' + n + '</button>' + (x.trial ? tg('Trial') : x.waiting ? tg('Not complete', 'o') : '')].concat(row(x)) }; });
+    if (V.there) rows.unshift({ cls: 'sum', c: [V.year + (V.year === now ? ' so far' : '')].concat(row(V)) });
+    return '<section id="vary"><h2>Variance over time</h2>' + tb(['Day to day', '#A day', '#Variance', '#Month', '#Variance'], rows) + '<div>' + varianceChart(V, m) + '</div></section>';
+  }
+  // Each name keeps its colour from month to month.
+  var HUE = { Cash: '#257de0', 'Food shopping': '#f47230', 'Eating out': '#00b894', Transport: '#f2a600', Home: '#ee7fac', Clothes: '#008a17', Phones: '#6a4ce2', Health: '#ec4647', Fun: '#7a5230', Travel: '#5a7180', Other: '#aab7bf' };
+  function pie(m) {
+    var L = Core.ledger(S, m, today()), d = Core.DAY.filter(function (k) { return L.by[k] > 0; }), all_ = Core.sum(d, function (k) { return L.by[k]; }), at = 0; if (!all_) return '';
+    var pct = Core.whole(d.map(function (k) { return L.by[k] / all_ * 100; })), pt = function (f) { var a = f * 2 * Math.PI; return (100 + 96 * Math.sin(a)).toFixed(2) + ' ' + (100 - 96 * Math.cos(a)).toFixed(2); };
+    var arcs = d.map(function (k, i) { var f = L.by[k] / all_, a = at; at += f; var tip = h(lineName(k, m) + ': ' + n0(L.by[k]) + ', ' + (pct[i] || 'under 1') + '%'); return '<path data-filt="line:' + h(k) + '" data-side="live" data-tip="' + tip + '" fill="' + HUE[k] + '" d="' + (f > 0.9999 ? 'M100 4A96 96 0 1 1 99.9 4Z' : 'M100 100L' + pt(a) + 'A96 96 0 ' + (f > 0.5 ? 1 : 0) + ' 1 ' + pt(at) + 'Z') + '"><title>' + tip + '</title></path>'; }).join('');
+    return '<div class="pie"><svg viewBox="0 0 200 200" role="img" aria-label="Day to day spending' + inMonth(m) + ' by group">' + arcs + '</svg><ul>' + d.map(function (k, i) { return '<li><i style="background:' + HUE[k] + '"></i><span>' + h(k === 'Cash' ? 'Cash' : k) + '</span><b>' + (pct[i] || '<1') + '%</b></li>'; }).join('') + '</ul></div><p class="soft" style="font-size:14px">Day to day only. Rent and one-offs aren’t in the pie.</p>';
+  }
+  function whereTable(m) {
+    var L = Core.ledger(S, m, today()), d = Core.DAY.filter(function (k) { return L.by[k]; }), o = ['Rent', 'Bills', 'One-off', 'Paid ahead', 'Ask me', 'Top-up'].filter(function (k) { return L.by[k]; }); if (!L.any) return '';
+    var link = function (k) { return '<button class="cell" data-filt="line:' + h(k) + '" data-side="live">' + h(lineName(k, m)) + '</button>'; }, dv = Core.whole(d.map(function (k) { return L.by[k]; })), da = Core.whole(d.map(function (k) { return L.there ? L.by[k] / L.there : 0; }));
+    var rest = Core.whole([L.day].concat(o.map(function (k) { return L.by[k]; }), L.local ? [-L.local] : []));
+    var rows = d.map(function (k, i) { return [link(k), n0(dv[i]), n0(da[i])]; }).concat([{ cls: 'sum', c: ['Day to day', n0(L.day), n0(L.perDay)] }], o.map(function (k, i) { return [link(k), n0(rest[i + 1]), '']; }), L.local ? [['Paid from your account there, counted when it was sent', '−' + n0(L.local), '']] : []);
+    return '<section id="where"><h2>Where it went' + inMonth(m) + '</h2>' + tb(['', '#Month', '#A day'], rows, ['Remitted, same as the ledger', n0(L.total), '']) + '<p class="soft" style="font-size:14px">Tap a line to see its payments.</p>' + pie(m) + '</section>';
   }
   function livePage() {
-    var m = monthNow(), t = today(), yr = m.slice(0, 4), by = [], k_ = yr + '-01', i; for (i = 0; i < 12; i++, k_ = Core.nextMonth(k_)) if (Core.broughtIn(S, k_)) by.unshift(k_); var rem = Core.broughtIn(S, yr);
-    var mm = monthRows(function (k) { var L = Core.ledger(S, k, t), r = (L.by.Rent || 0) + (L.by.Bills || 0); return [n0(L.perDay), n0(L.day), r ? n0(r) : '–', n0(L.total)]; });
-    return toSort(m, true) + '<div class="pair">' + ledgerTable(m) +
-      '<section id="tax"><h2>Remitted to ' + h(titled(live())) + '</h2>' + tb([(live() === 'Thailand' ? 'Tax year ' : '') + yr + (yr + '-12' < set('statementsFrom') ? ', trial' : ''), '#Amount'], by.map(function (k) { return [month(k), n0(Core.broughtIn(S, k))]; }), ['Total', n0(rem)]) + taxes() + '<div class="row"><button class="main" data-go="pack" data-to="live">' + (live() === 'Thailand' ? 'Thai agent pack' : h(titled(live())) + ' pack') + '</button></div></section></div>' +
-      (mm.length ? '<section><h2>Month by month</h2>' + tb(['Month', '#A day', '>#Day to day', '#Rent and bills', '#Remitted'], mm) + '</section>' : '') + txTable(m, 'live') + cashList(m);
+    var m = monthNow(), yr = m.slice(0, 4), by = [], k_ = yr + '-01', i; for (i = 0; i < 12; i++, k_ = Core.nextMonth(k_)) if (Core.broughtIn(S, k_)) by.unshift(k_); var rem = Core.broughtIn(S, yr);
+    return toSort(m, true) + '<div class="pair"><section id="tax"><h2>Remitted to ' + h(titled(live())) + '</h2>' + tb([(live() === 'Thailand' ? 'Tax year ' : '') + yr + (yr + '-12' < set('statementsFrom') ? ', trial' : ''), '#Amount'], by.map(function (k) { return [month(k), n0(Core.broughtIn(S, k))]; }), ['Total', n0(rem)]) + taxes() + '<div class="row"><button class="main" data-go="pack" data-to="live">' + (live() === 'Thailand' ? 'Thai agent pack' : h(titled(live())) + ' pack') + '</button></div></section>' + varianceTable(m) + '</div><hr id="band">' +
+      '<div class="pair split"><div class="stack">' + budgetTable(m) + whereTable(m) + cashList(m) + '</div><div class="side">' + txTable(m, 'live') + '</div></div>';
   }
   function taxes() {
     var y = Core.taxYear(S, today()); if (!y) return '';
@@ -1560,7 +1601,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
     put(t, r);
   });
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (!b && D) { var tr = e.target.closest('tr[data-row]'); if (tr && !e.target.closest('a,form')) b = tr.querySelector('.nm'); } if (!b || !D) return; var d = b.dataset, form = b.closest('form');
+    var b = e.target.closest('button'); if (!b) b = e.target.closest('path[data-filt]'); if (!b && D) { var tr = e.target.closest('tr[data-row]'); if (tr && !e.target.closest('a,form')) b = tr.querySelector('.nm'); } if (!b || !D) return; var d = b.dataset, form = b.closest('form');
     if (form && b.type === 'button') keep(form);
     if (!d.remove && !d.drop) edit.sure = false; if (!d.do) edit.ask = ''; if (!d.did) edit.did = '';
     if (d.do || d.sync || d.settle) return;
@@ -1571,7 +1612,8 @@ if (typeof module !== 'undefined') module.exports = demoData;
     else if (d.cancel) { delete edit[d.cancel]; delete errs[d.cancel]; draw(); }
     else if (d.drop || d.remove) { var t = d.drop ? 'Flights' : d.remove, id = edit[t].id; if (!edit.sure) { edit.sure = true; return draw(); } edit.sure = false; store(t, S[t].filter(function (r) { return r.id !== id; })); }
     else if (d.month) { var m = monthNow(); filt = {}; shown = d.month === '1' ? Core.nextMonth(m) : Core.iso(Core.num(m + '-01') - 1).slice(0, 7); draw(); }
-    else if (d.show) { shown = d.show; filt = {}; edit = {}; draw(); scrollTo(0, 0); }
+    else if (d.show) { shown = d.show; filt = {}; edit = {}; draw(); var bd = $('band'); if (bd) bd.scrollIntoView({ block: 'start' }); else scrollTo(0, 0); }
+    else if (d.by) { chartBy = d.by; draw(); }
     else if (d.filt != null) { filt[d.side] = d.filt; draw(); var tx = $('tx'); if (tx && d.filt.slice(0, 5) === 'line:') tx.scrollIntoView({ block: 'start' }); }
     else if (d.set != null) { errs = {}; if (d.view) view = d.view; edit = d.set ? { settings: d.set } : {}; draw(); var sf = document.querySelector('form[data-form=settings]'); if (sf) sf.scrollIntoView({ block: 'nearest' }); }
     else if (d.fit) { fitYear = d.fit; draw(); }
@@ -1585,6 +1627,8 @@ if (typeof module !== 'undefined') module.exports = demoData;
     else if (d.regid) store('Regular Payments', S['Regular Payments'].map(function (r) { return r.id === d.regid ? Object.assign({}, r, { status: 'Not regular' }) : r; }));
     else if (d.got) { var has = S.Statements.some(function (x) { return x.account === d.got && x.month === d.m; }); store('Statements', has ? S.Statements.filter(function (x) { return !(x.account === d.got && x.month === d.m); }) : S.Statements.concat({ id: newId(), account: d.got, month: d.m, added: Core.iso(today()) })); }
   });
+  function tip(e) { var b = e.target.closest && e.target.closest('[data-tip]'), p = b && document.querySelector('.tip'); if (p && b.classList.contains('vb')) p.textContent = b.dataset.tip; }
+  document.addEventListener('mouseover', tip); document.addEventListener('focusin', tip);
   document.addEventListener('change', function (e) { if (e.target.id !== 'mpick') return; shown = e.target.value; filt = {}; edit = {}; draw(); });
   function blank(t) {
     var r = { id: newId(), isNew: true };

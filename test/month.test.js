@@ -70,3 +70,15 @@ test('the lines of the month add up to the list of payments, whatever is in it',
   near(L.total, C.sum(m.filter(r => r.sent), r => r.own)); near(L.total, C.broughtIn(s, '2027-02'));
   near(L.total, C.sum(Object.values(L.by), v => v) - L.local); near(C.spend(s, '2027-02', C.num('2027-03-10')).day, L.day);
 });
+test('variance over time: newest first, trial and unfinished months left out of the year so far', () => {
+  const s = base(), on = C.num('2027-04-10'); s.Settings.find(x => x.id === 'statementsFrom').value = '2027-02'; s['Budget Lines'] = [{ id: 'd', name: 'Day', where: 'Inside', amount: '100', currency: 'THB', per: 'Day' }];
+  s.Spending = [sp('2027-01-05', 'Shop', 3100), sp('2027-02-05', 'Shop', 3080), sp('2027-02-06', 'Chair', 900, { kind: 'One-off' }), sp('2027-03-05', 'Shop', 2480), sp('2027-04-05', 'Shop', 50)]; s.Cash = [{ id: 'c', date: '2027-05-01', amount: '500', account: 'card' }];
+  s.Accounts = s.Accounts.filter(a => a.id === 'card'); s.Statements = ['01', '02', '03'].map(m => ({ id: m, account: 'card', month: '2027-' + m }));
+  const V = C.variance(s, '2027', on); assert.deepEqual(V.list.map(x => [x.month, x.trial, x.waiting]), [['2027-04', false, true], ['2027-03', false, false], ['2027-02', false, false], ['2027-01', true, false]]);
+  near(V.day, 5560); near(V.plan, 5900); assert.equal(V.there, 59); near(V.perDay, 5560 / 59); near(V.list[2].perDay, 110); near(V.list[1].day - V.list[1].plan, -620);
+  assert.equal(C.variance(s, '2028', on).there, 0);
+});
+test('whole numbers still add up to the rounded total', () => {
+  for (const l of [[58450, 7807.25, 3598, 2443, 534, 375], [2783.33, 371.77, 171.33, 116.33, 25.43, 17.86], [0.4, 0.4, 0.4], [-5.5, 10.25], []]) assert.equal(C.whole(l).reduce((a, b) => a + b, 0), Math.round(l.reduce((a, b) => a + b, 0)));
+  assert.deepEqual(C.whole([2783.33, 371.77, 171.33, 116.33, 25.43, 17.86]), [2783, 372, 171, 116, 26, 18]);
+});
