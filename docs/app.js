@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.8.0';
+var VERSION = '0.8.1';
 // Rules for days, visa dates, limits, statements and the plan.
 // Pure functions: no Google, no screen, no clock. Shared by the page and the tests.
 var Core = (function () {
