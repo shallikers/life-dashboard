@@ -26,7 +26,7 @@ function world(o = {}) {
       assert.equal(q.headers.Accept, u.pathname.includes('/download') ? 'application/zip, application/x-zip-compressed, application/octet-stream' : 'application/json'); if (w.down && u.pathname.includes(w.down)) return answer(500, '');
       const span = u.pathname.match(/(\d{4}-\d\d-\d\d)\/(\d{4}-\d\d-\d\d)/) || [0, u.searchParams.get('startDate'), u.searchParams.get('endDate')], days = f => { const l = []; for (let d = C.num(span[1]); d <= C.num(span[2]); d++) l.push(f(C.iso(d), d)); return l; };
       if (span[1] && !u.pathname.includes('activitylist')) assert.ok(C.num(span[2]) - C.num(span[1]) < 28);
-      if (u.pathname.includes('/steps/')) return answer(200, days((d, n) => ({ calendarDate: d, totalSteps: 9000 + n % 10, stepGoal: 5 })));
+      if (u.pathname.includes('/steps/')) return answer(200, days((d, n) => ({ calendarDate: d, totalSteps: (w.unsynced || []).includes(d) ? null : 9000 + n % 10, stepGoal: 5 })));
       if (u.pathname.includes('Sleep')) return answer(200, days(d => ({ calendarDate: d, sleepTimeSeconds: 25560 })));
       if (u.pathname.includes('dailyHeartRate')) { w.rest = (w.rest || 0) + 1; w.now += w.restSlow || 0; return answer(200, { calendarDate: u.searchParams.get('date'), maxHeartRate: 140, restingHeartRate: u.searchParams.get('date') === '2026-05-05' ? null : 51, lastSevenDaysAvgRestingHeartRate: 53 }); }
       if (u.pathname.includes('maxmet')) return answer(200, days(d => ({ generic: { calendarDate: d, vo2MaxPreciseValue: 44.26 }, cycling: null })));
@@ -56,7 +56,7 @@ test('the first collection: days, new runs, and nothing twice from Strava', () =
   assert.deepEqual(w.rows('Runs and Swims').map(r => [r.Id, r.Kind, r.Metres, r['Average heart rate']]), [['s77', 'Run', '5064', '140'], ['g3', 'Run', '5000', '140'], ['g2', 'Swim', '900', '140']]);
   assert.deepEqual(w.rows('Segment Times').map(r => [r.Id, r.Seconds]), [['s77-up', '111'], ['g3-up', '100']]); assert.equal(w.files, 1, 'old runs already timed are left alone');
   for (const n of ['Daily', 'Runs and Swims', 'Segment Times']) { const S = require('../src/sync.js'), r = S.fromCells(n, w.tabs[n]); assert.equal(r.fixed, false); assert.deepEqual(C.check(n, r.rows, {}), []); }
-  const before = JSON.stringify(w.tabs); w.calls.length = 0; w.go(); assert.equal(JSON.stringify(w.tabs), before, 'a second go changes nothing'); assert.ok(w.calls.length < 8, w.calls.length + ' calls'); assert.equal(w.auth, 1);
+  const before = JSON.stringify(w.tabs); w.calls.length = 0; w.go(); assert.equal(JSON.stringify(w.tabs), before, 'a second go changes nothing'); assert.ok(w.calls.length < 10, w.calls.length + ' calls'); assert.equal(w.auth, 1);
 });
 test('a new segment is timed on past runs too, and carries on next time if it runs out of time', () => {
   const acts = Array.from({ length: 5 }, (_, i) => act(10 + i, '2027-01-1' + i, 5000 + i * 700)), fits = Object.fromEntries(acts.map((a, i) => [a.activityId, fit(run(12.000, 12.030, 300 + 30 * i))])), w = world({ acts, fits });
@@ -72,4 +72,7 @@ test('when things go wrong', () => {
 test('resting heart rate is filled in newest first, over several goes, and asks once about a day without one', () => {
   const w = world({ restSlow: 1000 }), got = () => w.rows('Daily').filter(r => r['Resting heart rate']).map(r => r.Date).sort(); w.go(); const a = got(); assert.ok(a.length > 100 && a.length < 130); assert.equal(a[a.length - 1], '2027-02-20');
   for (let i = 0; i < 4; i++) w.go(); const all = w.rows('Daily').length; assert.equal(got().length, all - 1); const asked = w.rest; assert.equal(asked, all); w.go(); assert.equal(w.rest, asked);
+});
+test('days the watch hands over late are still collected', () => {
+  const late = ['2027-02-05', '2027-02-06', '2027-02-07'], w = world({ unsynced: late }), has = d => w.rows('Daily').some(r => r.Date === d && r.Steps); w.go(); assert.ok(!has(late[0]) && has('2027-02-19')); w.unsynced = []; w.go(); assert.ok(late.every(has));
 });

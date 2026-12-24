@@ -58,8 +58,9 @@ function collect() {
     return said.filter(Boolean).concat(wrong.length ? ['', 'Not collected:'].concat(wrong) : []).join('\n') || 'Nothing new.';
   } finally { lock.releaseLock(); }
 }
+// The last month is read again each time, because a watch that hasn't synced for a while hands its days over late.
 function daily(today, wrong) {
-  var tab = open('Daily'), last = tab.rows.reduce(function (m, r) { return r.Steps && r.Date > m ? r.Date : m; }, ''), from = last ? iso(ms(last) - 6 * DAY) : FIRST_DAY, days = {}, n = 0;
+  var tab = open('Daily'), last = tab.rows.reduce(function (m, r) { return r.Steps && r.Date > m ? r.Date : m; }, ''), from = last ? iso(Math.min(ms(last), ms(today)) - 30 * DAY) : FIRST_DAY, days = {}, n = 0;
   var kinds = [
     ['Steps', function (a, b) { return '/usersummary-service/stats/steps/daily/' + a + '/' + b; }, ['totalSteps', 'steps'], function (v) { return Math.round(v); }],
     ['Hours slept', function (a, b) { return '/sleep-service/sleep/dailySleepSummariesByDate?startDate=' + a + '&endDate=' + b; }, ['sleepTimeSeconds', 'sleepTimeInSeconds', 'totalSleepTimeInSeconds', 'totalSleepSeconds', 'sleepDurationInSeconds'], function (v) { return Math.round(v / 360) / 10; }],
