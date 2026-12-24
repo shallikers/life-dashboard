@@ -31,6 +31,7 @@ var Core = (function () {
       { key: 'to', label: 'To', type: 'date', need: true },
       { key: 'kind', label: 'Rule', type: 'choice', options: ['No more than', 'At least'], need: true },
       { key: 'days', label: 'Days', type: 'number', need: true },
+      { key: 'aim', label: 'Your own aim', type: 'number', late: true, help: 'If you’re keeping to fewer days than you’re allowed. Leave empty if not' },
       { key: 'count', label: 'Counting', type: 'choice', options: ['Every day', 'Weekdays'], need: true }
     ] },
     'Accounts': { one: 'account', cols: [
@@ -313,9 +314,9 @@ var Core = (function () {
         if (!same(placeFrom(p.start, ls, n), l.country)) continue;
         if (n <= today) used++; else planned++;
       }
-      var most = l.kind !== 'At least', total = used + planned, max = Number(l.days);
+      var most = l.kind !== 'At least', total = used + planned, max = Number(l.days), aim = most && l.aim !== '' && l.aim != null && Number(l.aim) < max ? Number(l.aim) : null;
       return { id: l.id, who: p.id, name: p.name, country: l.country, from: a, to: b, most: most, days: max, weekdays: l.count === 'Weekdays',
-        used: used, total: total, left: max - total, state: b < today ? 'over' : a > today ? 'later' : 'now',
+        used: used, total: total, left: max - total, aim: aim, aimLeft: aim === null ? null : aim - total, state: b < today ? 'over' : a > today ? 'later' : 'now',
         ok: most ? total <= max : total >= max };
     });
   }
@@ -592,6 +593,7 @@ var Core = (function () {
       });
       if (table === 'Flights' && num(r.leave) !== null && num(r.arrive) !== null && num(r.arrive) < num(r.leave)) errs.push(name + ': it arrives before it leaves.');
       if ((table === 'Limits' || table === 'Budget Lines') && num(r.from) !== null && num(r.to) !== null && num(r.to) < num(r.from)) errs.push(name + ': the end is before the start.');
+      if (table === 'Limits' && r.kind === 'No more than' && r.aim && Number(r.aim) > Number(r.days)) errs.push(name + ': your aim is more than the days allowed.');
       if (table === 'Settings') SETTINGS.forEach(function (d) {
         if (d.key !== r.id || r.value === '' || r.value == null) return;
         var v = String(r.value);

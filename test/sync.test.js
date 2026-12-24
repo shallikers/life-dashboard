@@ -38,3 +38,11 @@ test('two flights on one day count in the order they leave', () => {
   const s = { People: [{ id: 'al', name: 'Al', start: 'A' }], Flights: [f('2', 'B', 'C', '15:00'), f('1', 'A', 'B', '08:00')] };
   assert.equal(Co.place(s, 'al', Co.num('2027-01-10')), 'C');
 });
+test('your own aim sits inside the days allowed', () => {
+  const Co = require('../src/core.js'), n = Co.num, L = o => Object.assign({ id: 'l', person: 'al', country: 'A', from: '2027-01-01', to: '2027-12-31', kind: 'No more than', days: '90', count: 'Every day' }, o);
+  const at = (o, d) => Co.limits({ People: [{ id: 'al', name: 'Al', start: 'A' }], Settings: [{ id: 'first', value: '2027-01-01' }], Flights: [{ id: 'f', leave: '2027-02-20', arrive: '2027-02-20', from: 'A', to: 'B', people: 'al', status: 'Caught it' }], Limits: [L(o)] }, n(d))[0];
+  let x = at({ aim: '45' }, '2027-06-01'); assert.deepEqual([x.total, x.aim, x.aimLeft, x.left, x.ok], [50, 45, -5, 40, true]);
+  for (const aim of ['', '90', undefined]) assert.equal(at({ aim }, '2027-06-01').aim, null);
+  assert.equal(at({ kind: 'At least', aim: '45' }, '2027-06-01').aim, null);
+  assert.equal(Co.check('Limits', [L({ aim: '95' })], { People: [{ id: 'al', name: 'Al', start: 'A' }] }).length, 1);
+});

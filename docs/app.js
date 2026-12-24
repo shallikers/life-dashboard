@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.5.2';
+var VERSION = '0.5.3';
 // Rules for days, visa dates, limits, statements and the plan.
 // Pure functions: no Google, no screen, no clock. Shared by the page and the tests.
 var Core = (function () {
@@ -33,6 +33,7 @@ var Core = (function () {
       { key: 'to', label: 'To', type: 'date', need: true },
       { key: 'kind', label: 'Rule', type: 'choice', options: ['No more than', 'At least'], need: true },
       { key: 'days', label: 'Days', type: 'number', need: true },
+      { key: 'aim', label: 'Your own aim', type: 'number', late: true, help: 'If you’re keeping to fewer days than you’re allowed. Leave empty if not' },
       { key: 'count', label: 'Counting', type: 'choice', options: ['Every day', 'Weekdays'], need: true }
     ] },
     'Accounts': { one: 'account', cols: [
@@ -315,9 +316,9 @@ var Core = (function () {
         if (!same(placeFrom(p.start, ls, n), l.country)) continue;
         if (n <= today) used++; else planned++;
       }
-      var most = l.kind !== 'At least', total = used + planned, max = Number(l.days);
+      var most = l.kind !== 'At least', total = used + planned, max = Number(l.days), aim = most && l.aim !== '' && l.aim != null && Number(l.aim) < max ? Number(l.aim) : null;
       return { id: l.id, who: p.id, name: p.name, country: l.country, from: a, to: b, most: most, days: max, weekdays: l.count === 'Weekdays',
-        used: used, total: total, left: max - total, state: b < today ? 'over' : a > today ? 'later' : 'now',
+        used: used, total: total, left: max - total, aim: aim, aimLeft: aim === null ? null : aim - total, state: b < today ? 'over' : a > today ? 'later' : 'now',
         ok: most ? total <= max : total >= max };
     });
   }
@@ -594,6 +595,7 @@ var Core = (function () {
       });
       if (table === 'Flights' && num(r.leave) !== null && num(r.arrive) !== null && num(r.arrive) < num(r.leave)) errs.push(name + ': it arrives before it leaves.');
       if ((table === 'Limits' || table === 'Budget Lines') && num(r.from) !== null && num(r.to) !== null && num(r.to) < num(r.from)) errs.push(name + ': the end is before the start.');
+      if (table === 'Limits' && r.kind === 'No more than' && r.aim && Number(r.aim) > Number(r.days)) errs.push(name + ': your aim is more than the days allowed.');
       if (table === 'Settings') SETTINGS.forEach(function (d) {
         if (d.key !== r.id || r.value === '' || r.value == null) return;
         var v = String(r.value);
@@ -1036,9 +1038,9 @@ if (typeof module !== 'undefined') module.exports = demoData;
     var me = Core.lead(S), l = Core.limits(S, t).filter(function (z) { return z.who === me.id && z.most && z.state !== 'over'; }).sort(function (a, b) { return a.from - b.from; });
     var main = l.filter(function (z) { return z.days > 0 && !z.weekdays; })[0];
     if (main) {
-      var wk = l.filter(function (z) { return z.weekdays && z.country === main.country && z.from === main.from; })[0], none = l.filter(function (z) { return z.days === 0 && z.country === main.country && z.from < main.from; })[0], later = main.state === 'later';
-      fact('trips', 'limits', (set('me') ? 'Days in ' : h(me.name) + '’s days in ') + h(land(main.country)), main.left < 0 ? -main.left + ' too many' : later && !main.total ? main.days + ' allowed' : main.left + ' left',
-        (later ? 'From ' + span(main.from, main.to) + '.' : (main.used || 'None') + ' used.' + (main.total > main.used ? ' ' + main.total + ' with your plans.' : '') + ' Until ' + date(main.to) + '.') + (wk ? ' ' + (wk.left < 0 ? '<b>' + -wk.left + ' weekdays too many.</b>' : 'Up to ' + wk.left + ' of them can be weekdays.') : '') + (none ? ' ' + (none.ok ? 'None' : '<b>None') + ' allowed ' + (none.state === 'now' ? 'until ' : 'from ' + date(none.from) + ' to ') + date(none.to) + '.' + (none.ok ? '' : '</b>') : ''), later && !main.total ? null : main.total / Math.max(1, main.days) * 100, main.left < 0);
+      var wk = l.filter(function (z) { return z.weekdays && z.country === main.country && z.from === main.from; })[0], none = l.filter(function (z) { return z.days === 0 && z.country === main.country && z.from < main.from; })[0], later = main.state === 'later', aim = main.aim !== null;
+      fact('trips', 'limits', (set('me') ? 'Days in ' : h(me.name) + '’s days in ') + h(land(main.country)), main.left < 0 ? -main.left + ' too many' : aim ? (later && !main.total ? 'Aim for ' + main.aim : main.aimLeft < 0 ? -main.aimLeft + ' over your aim' : main.aimLeft + ' left') : later && !main.total ? main.days + ' allowed' : main.left + ' left',
+        (later ? (aim ? main.days + ' allowed, from ' : 'From ') + span(main.from, main.to) + '.' : (main.used || 'None') + ' used.' + (aim ? ' You’re aiming for ' + main.aim + ', and ' + main.days + ' are allowed.' : '') + (main.total > main.used ? ' ' + main.total + ' with your plans.' : '') + ' Until ' + date(main.to) + '.') + (wk ? ' ' + (wk.left < 0 ? '<b>' + -wk.left + ' weekdays too many.</b>' : 'Up to ' + wk.left + ' of them can be weekdays.') : '') + (none ? ' ' + (none.ok ? 'None' : '<b>None') + ' allowed ' + (none.state === 'now' ? 'until ' : 'from ' + date(none.from) + ' to ') + date(none.to) + '.' + (none.ok ? '' : '</b>') : ''), later && !main.total ? null : main.total / Math.max(1, aim && main.aimLeft >= 0 ? main.aim : main.days) * 100, main.left < 0);
     }
     return out.length ? '<div class="facts f' + out.length + '">' + out.join('') + '</div>' : '';
   }
@@ -1053,7 +1055,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
     if (!l.length) return '';
     return '<section id="limits"><h2>Day limits</h2><div class="two">' + l.map(function (x) {
       var top = Math.max(x.days, x.total, 1), word = x.weekdays ? ' weekdays' : ' days';
-      return '<div style="display:grid;gap:8px"><h3>' + h(cap(who([x.who]))) + ' in ' + h(land(x.country)) + ': ' + (x.most ? 'up to ' : 'at least ') + x.days + word + '</h3><div class="meter ' + (x.most && !x.ok ? 'bad' : '') + '"><i class="plan" style="width:' + x.total / top * 100 + '%"></i><i style="width:' + x.used / top * 100 + '%"></i></div><div>' + (x.state === 'later' ? 'Starts ' + date(x.from) + '. ' : x.used + ' so far. ') + (x.total > x.used ? x.total + ' with your plans. ' : '') + (x.most ? (x.left < 0 ? '<b>' + -x.left + ' too many.</b>' : x.left + ' left') : x.ok ? 'On course' : '<b>' + x.left + ' short on current plans.</b>') + '</div><div class="soft">' + span(x.from, x.to) + '</div></div>';
+      return '<div style="display:grid;gap:8px"><h3>' + h(cap(who([x.who]))) + ' in ' + h(land(x.country)) + ': ' + (x.aim !== null ? 'aim for ' + x.aim + word + ', ' + x.days + ' allowed' : (x.most ? 'up to ' : 'at least ') + x.days + word) + '</h3><div class="meter ' + (x.most && !x.ok ? 'bad' : '') + '"><i class="plan" style="width:' + x.total / top * 100 + '%"></i><i style="width:' + x.used / top * 100 + '%"></i></div><div>' + (x.state === 'later' ? 'Starts ' + date(x.from) + '. ' : x.used + ' so far. ') + (x.total > x.used ? x.total + ' with your plans. ' : '') + (x.most ? (x.left < 0 ? '<b>' + -x.left + ' too many.</b>' : x.aim !== null ? (x.aimLeft < 0 ? -x.aimLeft + ' over your aim, ' + x.left + ' left before the limit' : x.aimLeft + ' left') : x.left + ' left') : x.ok ? 'On course' : '<b>' + x.left + ' short on current plans.</b>') + '</div><div class="soft">' + span(x.from, x.to) + '</div></div>';
     }).join('') + '</div></section>';
   }
 
@@ -1314,7 +1316,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
   }
   function line(t, r) {
     if (t === 'People') return [r.stay ? r.stay + ' days a visit' : 'No visit limit', Core.yes(r.report) ? '90-day reports' : '', r.leaveBy ? 'stamped until ' + date(Core.num(r.leaveBy)) : '', Number(r.extend) ? 'can extend by ' + r.extend + ' days' : '', r.visaBy ? 'visa to be used by ' + date(Core.num(r.visaBy)) : ''].filter(Boolean).join(', ');
-    if (t === 'Limits') return r.kind + ' ' + r.days + (r.count === 'Weekdays' ? ' weekdays' : ' days') + ', ' + span(Core.num(r.from), Core.num(r.to));
+    if (t === 'Limits') return r.kind + ' ' + r.days + (r.count === 'Weekdays' ? ' weekdays' : ' days') + (r.aim ? ', aiming for ' + r.aim : '') + ', ' + span(Core.num(r.from), Core.num(r.to));
     if (t === 'Accounts') return [r.owner ? names([r.owner]) + '’s' : 'Shared', 'used ' + where(r.where).charAt(0).toLowerCase() + where(r.where).slice(1), Core.same(r.currency, 'THB') ? 'in baht' : r.currency === 'GBP' ? 'in pounds' : 'in ' + r.currency, r.statements === 'Every month' ? 'statement by day ' + (r.due || 3) : r.statements === 'None' ? 'no statements' : 'statement only if used'].join(', ');
     if (t === 'Regular Payments') return price(r.amount, r.currency) + ' a ' + r.per.toLowerCase() + (r.status === 'Yes' ? '' : ', ' + r.status.toLowerCase());
     if (t === 'Spending') return price(r.amount, r.currency) + ', ' + date(Core.num(r.date)) + ', ' + r.kind.toLowerCase();
