@@ -206,6 +206,7 @@ var Core = (function () {
     { key: 'spouse', group: 'Budget', label: 'Claim the tax allowance for a husband or wife', type: 'yesno', def: 'No', only: 'tax' },
     { key: 'workMost', group: 'Budget', label: 'Most days to work in your home country in a tax year', type: 'number', def: '' },
     { key: 'taxFiles', group: 'Budget', label: 'Link to your accountant’s files', type: 'text', def: '', help: 'Such as a Google Drive folder. It shows in the pack for the country you live in' },
+    { key: 'wealth', group: 'Wealth', label: 'Show the wealth page', type: 'yesno', def: 'No', help: 'Kept behind a PIN, and in a Google Sheet of its own' },
     { key: 'fitness', group: 'Fitness', label: 'Show the fitness page', type: 'yesno', def: 'No' },
     { key: 'stepsAim', group: 'Fitness', label: 'Steps a day', type: 'number', def: '10000' },
     { key: 'runsAim', group: 'Fitness', label: 'Runs a week', type: 'number', def: '' },
@@ -712,8 +713,12 @@ var Core = (function () {
   }
 
   // ---- Checks before anything is saved. Returns plain sentences. ----
+  // Tables that live in a file of their own are added by the part of the app that uses them.
+  var MORE = {};
+  function addTables(t) { Object.keys(t).forEach(function (k) { MORE[k] = t[k]; }); }
+  function tableOf(t) { return TABLES[t] || MORE[t]; }
   function check(table, rows, s) {
-    var t = TABLES[table], errs = [], seen = {};
+    var t = tableOf(table), errs = [], seen = {};
     if (!t) return ['There is no tab called ' + table + '.'];
     var ids = ((table === 'People' ? rows : s && s.People) || []).map(function (p) { return p.id; });
     rows.forEach(function (r, i) {
@@ -753,6 +758,6 @@ var Core = (function () {
   }
 
   return { TABLES: TABLES, SETTINGS: SETTINGS, STATUS: STATUS, num: num, iso: iso, weekday: weekday, monthDays: monthDays, nextMonth: nextMonth, same: same, yes: yes,
-    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, moneyIn: moneyIn, homeLine: homeLine, homeVariance: homeVariance, variance: variance, whole: whole, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
+    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, moneyIn: moneyIn, homeLine: homeLine, homeVariance: homeVariance, addTables: addTables, table: tableOf, variance: variance, whole: whole, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

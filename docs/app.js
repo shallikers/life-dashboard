@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.7.0';
+var VERSION = '0.8.0';
 // Rules for days, visa dates, limits, statements and the plan.
 // Pure functions: no Google, no screen, no clock. Shared by the page and the tests.
 var Core = (function () {
@@ -208,6 +208,7 @@ var Core = (function () {
     { key: 'spouse', group: 'Budget', label: 'Claim the tax allowance for a husband or wife', type: 'yesno', def: 'No', only: 'tax' },
     { key: 'workMost', group: 'Budget', label: 'Most days to work in your home country in a tax year', type: 'number', def: '' },
     { key: 'taxFiles', group: 'Budget', label: 'Link to your accountant’s files', type: 'text', def: '', help: 'Such as a Google Drive folder. It shows in the pack for the country you live in' },
+    { key: 'wealth', group: 'Wealth', label: 'Show the wealth page', type: 'yesno', def: 'No', help: 'Kept behind a PIN, and in a Google Sheet of its own' },
     { key: 'fitness', group: 'Fitness', label: 'Show the fitness page', type: 'yesno', def: 'No' },
     { key: 'stepsAim', group: 'Fitness', label: 'Steps a day', type: 'number', def: '10000' },
     { key: 'runsAim', group: 'Fitness', label: 'Runs a week', type: 'number', def: '' },
@@ -714,8 +715,12 @@ var Core = (function () {
   }
 
   // ---- Checks before anything is saved. Returns plain sentences. ----
+  // Tables that live in a file of their own are added by the part of the app that uses them.
+  var MORE = {};
+  function addTables(t) { Object.keys(t).forEach(function (k) { MORE[k] = t[k]; }); }
+  function tableOf(t) { return TABLES[t] || MORE[t]; }
   function check(table, rows, s) {
-    var t = TABLES[table], errs = [], seen = {};
+    var t = tableOf(table), errs = [], seen = {};
     if (!t) return ['There is no tab called ' + table + '.'];
     var ids = ((table === 'People' ? rows : s && s.People) || []).map(function (p) { return p.id; });
     rows.forEach(function (r, i) {
@@ -755,7 +760,7 @@ var Core = (function () {
   }
 
   return { TABLES: TABLES, SETTINGS: SETTINGS, STATUS: STATUS, num: num, iso: iso, weekday: weekday, monthDays: monthDays, nextMonth: nextMonth, same: same, yes: yes,
-    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, moneyIn: moneyIn, homeLine: homeLine, homeVariance: homeVariance, variance: variance, whole: whole, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
+    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, moneyIn: moneyIn, homeLine: homeLine, homeVariance: homeVariance, addTables: addTables, table: tableOf, variance: variance, whole: whole, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 
@@ -765,7 +770,7 @@ var Sync = (function () {
   var C = typeof Core !== 'undefined' ? Core : require('./core.js');
   var EPOCH = 25569; // what Google Sheets calls 1 January 1970
 
-  function norm(table, r) { var o = {}; C.TABLES[table].cols.forEach(function (c) { o[c.key] = r[c.key] == null ? '' : String(r[c.key]).trim(); }); return o; }
+  function norm(table, r) { var o = {}; C.table(table).cols.forEach(function (c) { o[c.key] = r[c.key] == null ? '' : String(r[c.key]).trim(); }); return o; }
   function same(table, a, b) { if (!a || !b) return !a === !b; return JSON.stringify(norm(table, a)) === JSON.stringify(norm(table, b)); }
   function byId(rows) { var m = Object.create(null); (rows || []).forEach(function (r) { m[r.id] = r; }); return m; }
 
@@ -793,7 +798,7 @@ var Sync = (function () {
   // The sheet's cells to rows. Columns are matched by heading, so they can be moved or added to.
   function fromCells(table, cells) {
     cells = cells || [];
-    var cols = C.TABLES[table].cols, heads = (cells[0] || []).map(function (x) { return String(x).trim(); }), at = cols.map(function (c) { return heads.indexOf(c.label); });
+    var cols = C.table(table).cols, heads = (cells[0] || []).map(function (x) { return String(x).trim(); }), at = cols.map(function (c) { return heads.indexOf(c.label); });
     if (!heads.length) return { rows: [], at: cols.map(function (_, i) { return i; }), blank: true, height: 0 };
     // Headings added by a newer version of the app are put in for you. Any other missing one is a mistake to fix by hand.
     var add = [], end = heads.length; at.forEach(function (x, i) { if (x < 0 && cols[i].late) { at[i] = end; add.push({ at: end++, label: cols[i].label }); } });
@@ -821,7 +826,7 @@ var Sync = (function () {
   function toCells(table, rows, at, height) {
     var high = Math.max(rows.length, height || 0), name = "'" + table + "'!";
     if (!high) return [];
-    return C.TABLES[table].cols.map(function (c, i) {
+    return C.table(table).cols.map(function (c, i) {
       var vals = []; for (var n = 0; n < high; n++) vals.push([rows[n] ? norm(table, rows[n])[c.key] : '']);
       return { range: name + letter(at[i]) + '2:' + letter(at[i]) + (high + 1), majorDimension: 'ROWS', values: vals };
     });
@@ -878,27 +883,28 @@ var Google = (function () {
   }
   function at(id, rest) { return API + '/' + encodeURIComponent(id) + (rest || ''); }
 
-  function pick() {
+  function pick(title) {
     return signIn().then(function () { return script('https://apis.google.com/js/api.js'); }).then(function () { return new Promise(function (ok) { gapi.load('picker', ok); }); }).then(function () {
       return new Promise(function (ok) {
         var P = google.picker, own = new P.DocsView(P.ViewId.SPREADSHEETS).setMode(P.DocsViewMode.LIST), shared = new P.DocsView(P.ViewId.SPREADSHEETS).setMode(P.DocsViewMode.LIST).setOwnedByMe(false).setLabel('Shared with me');
-        new P.PickerBuilder().addView(own).addView(shared).setOAuthToken(pass).setDeveloperKey(CONFIG.apiKey).setAppId(CONFIG.project).setTitle('Choose your Life Dashboard sheet').setCallback(function (d) {
+        new P.PickerBuilder().addView(own).addView(shared).setOAuthToken(pass).setDeveloperKey(CONFIG.apiKey).setAppId(CONFIG.project).setTitle(title || 'Choose your Life Dashboard sheet').setCallback(function (d) {
           if (d.action === P.Action.PICKED) ok({ id: d.docs[0].id, name: d.docs[0].name }); else if (d.action === P.Action.CANCEL) ok(null);
         }).build().setVisible(true);
       });
     });
   }
-  function make() { return signIn().then(function () { return call(API, 'POST', { properties: { title: 'Life Dashboard' } }); }).then(function (r) { return { id: r.spreadsheetId, name: r.properties.title }; }); }
+  function make(title) { return signIn().then(function () { return call(API, 'POST', { properties: { title: title || 'Life Dashboard' } }); }).then(function (r) { return { id: r.spreadsheetId, name: r.properties.title }; }); }
 
-  // Reads every tab, making any that are missing.
-  function read(id) {
-    var names = Object.keys(Core.TABLES), tabs = {};
+  // Reads every tab, making any that are missing. With must, a file without that tab is left alone.
+  function read(id, names, must) {
+    names = names || Object.keys(Core.TABLES); var tabs = {};
     var look = function () { return call(at(id, '?fields=' + encodeURIComponent('sheets.properties(sheetId,title,gridProperties)'))).then(function (r) { tabs = {}; r.sheets.forEach(function (s) { tabs[s.properties.title] = { id: s.properties.sheetId, rows: (s.properties.gridProperties || {}).rowCount || 0, cols: (s.properties.gridProperties || {}).columnCount || 0 }; }); }); };
     return look().then(function () {
       var gone = names.filter(function (n) { return !tabs[n]; });
+      if (must && gone.indexOf(must) >= 0) throw new Error('That file isn’t the right one: it has no “' + must + '” tab. Nothing in it was changed.');
       if (!gone.length) return;
-      return call(at(id, ':batchUpdate'), 'POST', { requests: gone.map(function (n) { return { addSheet: { properties: { title: n, gridProperties: { rowCount: 200, columnCount: Core.TABLES[n].cols.length, frozenRowCount: 1 } } } }; }) }).then(look).then(function () {
-        return call(at(id, '/values:batchUpdate'), 'POST', { valueInputOption: 'RAW', data: gone.map(function (n) { return { range: "'" + n + "'!A1", values: [Core.TABLES[n].cols.map(function (c) { return c.label; })] }; }) });
+      return call(at(id, ':batchUpdate'), 'POST', { requests: gone.map(function (n) { return { addSheet: { properties: { title: n, gridProperties: { rowCount: 200, columnCount: Core.table(n).cols.length, frozenRowCount: 1 } } } }; }) }).then(look).then(function () {
+        return call(at(id, '/values:batchUpdate'), 'POST', { valueInputOption: 'RAW', data: gone.map(function (n) { return { range: "'" + n + "'!A1", values: [Core.table(n).cols.map(function (c) { return c.label; })] }; }) });
       });
     }).then(function () {
       return call(at(id, '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&' + names.map(function (n) { return 'ranges=' + encodeURIComponent("'" + n + "'"); }).join('&')));
@@ -923,12 +929,134 @@ var Google = (function () {
   return { ready: ready, warm: warm, signedIn: signedIn, signIn: signIn, pick: pick, make: make, read: read, write: write };
 })();
 
+// What you own and owe, and how long it lasts. Pure functions: no Google, no screen, no storage.
+// It has tables of its own, kept in a file apart from the main sheet.
+var Plan = (function () {
+  var C = typeof Core !== 'undefined' ? Core : require('./core.js');
+  var KINDS = ['Pension', 'ISA', 'Savings', 'House', 'Mortgage', 'Not counted'];
+  var TABLES = {
+    'Holdings': { one: 'thing you own or owe', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'name', label: 'What', type: 'text', need: true },
+      { key: 'kind', label: 'Kind', type: 'choice', options: KINDS, need: true },
+      { key: 'ask', label: 'Ask for an update', type: 'choice', options: ['Every quarter', 'No'] },
+      { key: 'note', label: 'Note', type: 'text' }
+    ] },
+    'Values': { one: 'balance', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'holding', label: 'For', type: 'text', need: true },
+      { key: 'date', label: 'Date', type: 'date', need: true },
+      { key: 'amount', label: 'Amount', type: 'number', need: true }
+    ] },
+    'Funds': { one: 'fund', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'holding', label: 'For', type: 'text', need: true },
+      { key: 'date', label: 'Date', type: 'date', need: true },
+      { key: 'name', label: 'Fund', type: 'text', need: true },
+      { key: 'paid', label: 'Put in', type: 'number' },
+      { key: 'amount', label: 'Worth', type: 'number', need: true }
+    ] },
+    'Yearly Spending': { one: 'line of yearly spending', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'name', label: 'What', type: 'text', need: true },
+      { key: 'amount', label: 'A year once retired', type: 'number', need: true },
+      { key: 'note', label: 'How it’s worked out', type: 'text' }
+    ] },
+    'Plan': { one: 'plan setting', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'value', label: 'Value', type: 'text' }
+    ] },
+    'Assumptions': { one: 'assumption', cols: [
+      { key: 'id', label: 'Id', type: 'id' },
+      { key: 'name', label: 'What the plan assumes', type: 'text', need: true }
+    ] }
+  };
+  if (C.addTables) C.addTables(TABLES);
+  var FIELDS = [
+    { key: 'born', label: 'Your date of birth', type: 'date', def: '' },
+    { key: 'retire', label: 'Month you retire', type: 'month', def: '' },
+    { key: 'liveTax', label: 'Tax a year where you live, once you use taxable money', type: 'number', def: '0' },
+    { key: 'free', label: 'Share of pensions that is tax-free, %', type: 'number', def: '25' },
+    { key: 'state', label: 'State Pension a year', type: 'number', def: '0' },
+    { key: 'stateFrom', label: 'State Pension starts', type: 'month', def: '' },
+    { key: 'stateRises', label: 'State Pension goes up each year', type: 'yesno', def: 'Yes' },
+    { key: 'inflation', label: 'Inflation, %', type: 'number', def: '2.5' },
+    { key: 'payIn', label: 'Into pensions a month now', type: 'number', def: '0' },
+    { key: 'payUntil', label: 'Last month of that', type: 'month', def: '' },
+    { key: 'payThen', label: 'Into pensions a month after that', type: 'number', def: '0' },
+    { key: 'mortPay', label: 'Mortgage payment a month', type: 'number', def: '0' },
+    { key: 'mortRate', label: 'Mortgage interest, %', type: 'number', def: '0' },
+    { key: 'mortOver', label: 'Mortgage overpayment a year', type: 'number', def: '0' },
+    { key: 'mortOverIn', label: 'Month of the overpayment, 1 to 12', type: 'number', def: '7' },
+    { key: 'inherit', label: 'Possible inheritance', type: 'number', def: '0' },
+    { key: 'inheritOn', label: 'When it might come', type: 'month', def: '' },
+    { key: 'last', label: 'Plan up to age', type: 'number', def: '95' }
+  ];
+  function setting(v, k) { var r = (v.Plan || []).filter(function (x) { return x.id === k; })[0], f = FIELDS.filter(function (x) { return x.key === k; })[0]; return r && r.value !== '' && r.value != null ? r.value : f ? f.def : ''; }
+
+  // ---- Balances ----
+  function history(v, id) { return (v.Values || []).filter(function (r) { return r.holding === id; }).sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }); }
+  function latest(v, id, on) { return history(v, id).filter(function (r) { return !on || r.date <= on; })[0] || null; }
+  function totals(v, on) {
+    var t = { Pension: 0, ISA: 0, Savings: 0, House: 0, Mortgage: 0 }, rows = (v.Holdings || []).map(function (x) { var l = latest(v, x.id, on), a = l ? Math.abs(Number(l.amount) || 0) : null; if (a && t[x.kind] != null) t[x.kind] += a; return { row: x, amount: a, date: l ? l.date : '' }; });
+    t.liquid = t.Pension + t.ISA + t.Savings; t.all = t.liquid + t.House - t.Mortgage; t.rows = rows; return t;
+  }
+  // The last day of each month that has a balance in it, newest first.
+  function past(v) {
+    var seen = {}; (v.Values || []).forEach(function (r) { seen[String(r.date).slice(0, 7)] = 1; });
+    return Object.keys(seen).sort().map(function (m) { return { month: m, t: totals(v, m + '-31') }; }).reverse();
+  }
+
+  // ---- Asking for updates: from the first day of each quarter. A balance from the two weeks before counts for it. ----
+  function quarter(n) { var p = C.iso(n).split('-').map(Number); return C.num(p[0] + '-' + ('0' + (Math.floor((p[1] - 1) / 3) * 3 + 1)).slice(-2) + '-01'); }
+  function nextQuarter(n) { return quarter(quarter(n) + 95); }
+  function dueOn(v, id) { var l = latest(v, id); if (!l) return 0; var n = C.num(l.date), q = nextQuarter(n); return n >= q - 14 ? nextQuarter(q) : q; }
+  function asks(v) { return (v.Holdings || []).filter(function (x) { return x.ask === 'Every quarter'; }); }
+  function due(v, today) { return asks(v).filter(function (x) { return dueOn(v, x.id) <= today; }); }
+  function nextDue(v) { var l = asks(v).map(function (x) { return dueOn(v, x.id); }); return l.length ? Math.min.apply(null, l) : null; }
+
+  // ---- The years ahead, month by month, in today's money ----
+  // Order of use once retired: the tax-free part of the pensions, then the ISA, the rest of the pensions, and any inheritance.
+  // Savings and the house are left alone.
+  function months(m) { return /^\d{4}-\d{2}/.test(m || '') ? +m.slice(0, 4) * 12 + (+m.slice(5, 7) - 1) : null; }
+  function name(t) { return Math.floor(t / 12) + '-' + ('0' + (t % 12 + 1)).slice(-2); }
+  // What savings have to cover in a year: the spending, less any money coming in, which is entered as a minus.
+  function need(v) { return C.sum(v['Yearly Spending'] || [], function (r) { return Number(r.amount) || 0; }); }
+  function ready(v) { return !!(setting(v, 'born') && setting(v, 'retire') && need(v) > 0); }
+  function project(v, today, o) {
+    o = o || {}; var now = totals(v), num = function (k) { return o[k] != null ? Number(o[k]) || 0 : Number(setting(v, k)) || 0; }, at = function (k) { return months(o[k] != null ? o[k] : setting(v, k)); };
+    var g = Math.pow(1 + (o.growth || 0) / 100, 1 / 12), rise = 1 + num('inflation') / 100, retire = at('retire'), until = at('payUntil'), sfrom = at('stateFrom'), inhOn = at('inheritOn'), born = C.num(setting(v, 'born'));
+    var age = function (t) { var n = C.num(name(t + 1) + '-01') - 1, b = C.iso(born).split('-').map(Number), d = C.iso(n).split('-').map(Number); return d[0] - b[0] - (d[1] < b[1] || d[1] === b[1] && d[2] < b[2] ? 1 : 0); };
+    var pen = now.Pension, isa = now.ISA, cash = now.Savings, house = o.house != null ? Number(o.house) || 0 : now.House, mort = now.Mortgage, free = 0, taxed = 0, inh = 0, need_ = o.need != null ? Number(o.need) || 0 : need(v), start = months(C.iso(today)), T, x;
+    var R = { list: [], end: null, freeEnd: null, isaEnd: null, cleared: null, pot: null, inherit: null, age: age };
+    var push = function (t) { x = { month: name(t), age: age(t), pen: pen, free: free, taxed: taxed, isa: isa, cash: cash, inh: inh, house: Math.max(0, house - mort) }; x.all = pen + free + taxed + isa + cash + inh + x.house; R.list.push(x); };
+    push(start);
+    for (T = start + 1; age(T) <= num('last') && T < start + 1200; T++) {
+      if (T % 12 === 3) push(T);
+      pen *= g; free *= g; taxed *= g; isa *= g; inh *= g;
+      if (T < retire) pen += until !== null && T <= until ? num('payIn') : num('payThen');
+      if (mort > 0) { mort = mort * (1 + num('mortRate') / 1200) - num('mortPay'); if (T % 12 === num('mortOverIn') - 1) mort -= num('mortOver'); if (mort <= 0) { mort = 0; R.cleared = name(T); } }
+      if (o.inheritance !== false && inhOn === T && num('inherit')) { inh += num('inherit'); R.inherit = name(T); }
+      if (T === retire) { R.pot = pen; free = pen * num('free') / 100; taxed = pen - free; pen = 0; }
+      if (T < retire) continue;
+      var state = sfrom !== null && T >= sfrom ? num('state') / 12 / (C.yes(setting(v, 'stateRises')) ? 1 : Math.pow(rise, (T - sfrom) / 12)) : 0, gap = Math.max(0, need_ / 12 - state), full = gap, d;
+      d = Math.min(free, gap); free -= d; gap -= d; if (!R.freeEnd && free < 1) R.freeEnd = name(T);
+      d = Math.min(isa, gap); isa -= d; gap -= d; if (R.freeEnd && !R.isaEnd && isa < 1) R.isaEnd = name(T);
+      if (gap > 0.5) { gap += num('liveTax') / 12 * gap / full; d = Math.min(taxed, gap); taxed -= d; gap -= d; d = Math.min(inh, gap); inh -= d; gap -= d; if (gap > 1 && !R.end) { R.end = name(T); R.endAge = age(T); } }
+    }
+    return R;
+  }
+  function blank() { var d = {}; Object.keys(TABLES).forEach(function (t) { d[t] = []; }); return d; }
+  return { TABLES: TABLES, KINDS: KINDS, FIELDS: FIELDS, setting: setting, history: history, latest: latest, totals: totals, past: past, due: due, dueOn: dueOn, nextDue: nextDue, need: need, ready: ready, project: project, blank: blank, months: months, name: name };
+})();
+if (typeof module !== 'undefined') module.exports = Plan;
+
 // Made-up people for trying the app. Dates move with today, so there is always something to see.
 function demoData(today) {
   var d = function (n) { return Core.iso(today + n); }, m = d(0).slice(0, 7), last = Core.iso(Core.num(m + '-01') - 1).slice(0, 7), before = Core.iso(Core.num(last + '-01') - 1).slice(0, 7), y = +d(0).slice(0, 4);
   var CA = 'Canada', VN = 'Vietnam', JP = 'Japan', line = function (id, name, where, amount, currency, per) { return { id: id, name: name, where: where, amount: String(amount), currency: currency, per: per, from: '', to: '', part: '', group: id === 'b3' ? 'Bills' : id === 'b4' ? 'Health cover' : '' }; };
   return {
-    Settings: [['home', CA], ['live', VN], ['first', d(-120)], ['homeMoney', 'CAD'], ['liveMoney', 'VND'], ['rate', '18500'], ['budget', 'Yes'], ['statementsFrom', before], ['warn', '14'], ['me', 'alex'], ['fitness', 'Yes'], ['stepsAim', '9000'], ['runsAim', '2'], ['runKmAim', '10'], ['swimsAim', '1'], ['swimMAim', '1000']].map(function (x) { return { id: x[0], value: x[1] }; }),
+    Settings: [['home', CA], ['live', VN], ['first', d(-120)], ['homeMoney', 'CAD'], ['liveMoney', 'VND'], ['rate', '18500'], ['budget', 'Yes'], ['statementsFrom', before], ['warn', '14'], ['me', 'alex'], ['wealth', 'Yes'], ['fitness', 'Yes'], ['stepsAim', '9000'], ['runsAim', '2'], ['runKmAim', '10'], ['swimsAim', '1'], ['swimMAim', '1000']].map(function (x) { return { id: x[0], value: x[1] }; }),
     People: [{ id: 'alex', name: 'Alex', start: CA, stay: '90', leaveBy: '', report: 'No', reportBy: '', leaveFor: '', reportFor: '', extend: '', visaBy: '' }, { id: 'priya', name: 'Priya', start: CA, stay: '90', leaveBy: '', report: 'No', reportBy: '', leaveFor: '', reportFor: '', extend: '', visaBy: '' }],
     Checklist: [], House: [], 'Pay and Interest': [{ id: 'pay1', date: last + '-25', kind: 'Pay', amount: '4100', tax: '820', note: '', net: '3080', ni: '', nest: '200', basic: '4100', extra: '', allow: '', many: '' }], 'Days Worked': [], 'Key Dates': [],
     'Runs and Swims': (function () { var l = [], k = 0; for (var n = -100; n < 0; n++) { if ((n * 7 + 700) % 3 === 1 && n % 5) l.push({ id: 'r' + ++k, date: d(n), kind: 'Run', metres: String(4200 + (k * 737) % 3900), seconds: String(1500 + (k * 311) % 1300), heart: String(138 + k % 14) }); if (n % 7 === -3) l.push({ id: 'r' + ++k, date: d(n), kind: 'Swim', metres: String(700 + (k * 97) % 600), seconds: String(1500 + (k * 53) % 500), heart: '' }); } return l; })(),
@@ -953,7 +1081,257 @@ function demoData(today) {
     Cash: [{ id: 'c1', date: d(-30), amount: '6000000', account: 'lotus', spread: '' }, { id: 'c2', date: d(-18), amount: '6000000', account: 'lotus', spread: '' }, { id: 'c3', date: d(-7), amount: '6000000', account: 'lotus', spread: '' }]
   };
 }
+function demoWealth(today) {
+  var d = function (n) { return Core.iso(today + n); }, y = +Core.iso(today).slice(0, 4), v = function (holding, date, amount) { return { id: holding + date, holding: holding, date: date, amount: String(amount) }; }, hold = function (id, name, kind, ask, note) { return { id: id, name: name, kind: kind, ask: ask || 'No', note: note || '' }; };
+  return {
+    Holdings: [hold('pen', 'Workplace pension', 'Pension', 'Every quarter'), hold('isa', 'Shares account', 'ISA', 'Every quarter'), hold('cash', 'Savings', 'Savings'), hold('home', 'House in Canada', 'House', 'No', 'Estimate'), hold('loan', 'Mortgage', 'Mortgage'), hold('biz', 'Company shares', 'Not counted')],
+    Values: [v('pen', d(-95), 402000), v('isa', d(-95), 88000), v('cash', d(-95), 30000), v('home', d(-95), 500000), v('loan', d(-95), 64000), v('pen', d(-9), 410000), v('isa', d(-9), 91500), v('cash', d(-9), 31000), v('loan', d(-9), 61000)],
+    Funds: [{ id: 'f1', holding: 'isa', date: d(-9), name: 'World shares', paid: '52000', amount: '66500' }, { id: 'f2', holding: 'isa', date: d(-9), name: 'Bonds', paid: '26000', amount: '25000' }],
+    'Yearly Spending': [['rent', 'Flat', 21600, 'About 1,800 a month'], ['day', 'Day to day', 24000, 'About 2,000 a month'], ['health', 'Health cover', 4800, 'Likely to rise with age'], ['let', 'Rent from the house', -9000, 'After costs']].map(function (r) { return { id: r[0], name: r[1], amount: String(r[2]), note: r[3] }; }),
+    Plan: [['born', (y - 58) + '-03-12'], ['retire', (y + 3) + '-04'], ['state', 9000], ['stateFrom', (y + 7) + '-04'], ['payIn', 1200], ['payUntil', (y + 1) + '-03'], ['payThen', 800], ['mortPay', 1500], ['mortRate', 4.5], ['inherit', 150000], ['inheritOn', (y + 10) + '-12'], ['liveTax', 3000]].map(function (r) { return { id: r[0], value: String(r[1]) }; }),
+    Assumptions: [{ id: 'a1', name: 'The house is kept, and its value only keeps up with inflation' }]
+  };
+}
 if (typeof module !== 'undefined') module.exports = demoData;
+
+// The wealth page: its own store, its own Google file and its own lock.
+// On this device everything is encrypted with a key made from the PIN. The PIN itself is never kept.
+var Wealth = (function () {
+  var KEY = 'life-dashboard-wealth', ROUNDS = 600000, IDLE = 3e5, AWAY = 6e4;
+  var W = null, key = null, K = null, busy = false, err = '', note = '', open_ = '', growth = 0, withInh = true, sel = null, trial = {}, form = '', sure = '', clash = null, changing = false, saving = Promise.resolve(), timer = 0, left = 0, demo = false;
+  var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+  var h = function (v) { return K.h(v); }, p = function (v) { return (v < 0 ? '−' : '') + K.p0(Math.abs(v)); };
+
+  // ---- Kept on this device ----
+  function box() { try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; } }
+  function putBox(b) { try { localStorage.setItem(KEY, JSON.stringify(b)); return true; } catch (e) { note = 'This browser won’t keep changes.'; return false; } }
+  function b64(a) { var s = ''; new Uint8Array(a).forEach(function (x) { s += String.fromCharCode(x); }); return btoa(s); }
+  function raw(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+  function derive(pin, salt) {
+    return crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveKey']).then(function (k) { return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: salt, iterations: ROUNDS }, k, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']); });
+  }
+  // One save at a time, always of the newest details. The date of the next update is outside the lock, so the app can ask for it.
+  function keep() {
+    if (demo || !W || !key) return Promise.resolve();
+    var k = key, b = box(); if (!b) return Promise.resolve();
+    var text = JSON.stringify(W), n = Plan.nextDue(W.data), due = n === null ? '' : n ? Core.iso(n) : Core.iso(K.today());
+    return saving = saving.then(function () { var iv = crypto.getRandomValues(new Uint8Array(12)); return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, new TextEncoder().encode(text)).then(function (x) { var now = box(); if (!now || now.salt !== b.salt) return; putBox(Object.assign(now, { iv: b64(iv), data: b64(x), due: due })); }); }).catch(function () { note = 'That couldn’t be saved on this device.'; K.draw(); });
+  }
+  function lock() { if (demo) return; W = null; key = null; open_ = ''; form = ''; trial = {}; clash = null; err = ''; note = ''; changing = false; if (K.showing()) K.draw(); }
+  function wipe() { try { localStorage.removeItem(KEY); } catch (e) {} demo = false; W = null; key = null; err = ''; }
+  function wait(b) { return Math.max(0, Math.ceil(((b && b.until || 0) - Date.now()) / 1000)); }
+  function unlock(pin) {
+    var b = box(); if (!b) return; if (wait(b)) { err = 'Too many tries. Wait ' + wait(b) + ' seconds.'; return K.draw(); }
+    busy = true; K.draw();
+    return derive(pin, raw(b.salt)).then(function (k) {
+      return crypto.subtle.decrypt({ name: 'AES-GCM', iv: raw(b.iv) }, k, raw(b.data)).then(function (x) {
+        busy = false; key = k; W = JSON.parse(new TextDecoder().decode(x)); fill(); err = ''; var now = box(); delete now.tries; delete now.until; putBox(now); awake(); K.draw();
+        if (W.sheet && (unsent() || Date.now() - (W.synced || 0) > 18e5)) sync(true);
+      }, function () { busy = false; var now = box(); now.tries = (now.tries || 0) + 1; if (now.tries >= 5) now.until = Date.now() + 3e4 * Math.pow(2, Math.min(7, now.tries - 5)); putBox(now); err = 'That PIN isn’t right.' + (wait(now) ? ' Wait ' + wait(now) + ' seconds before trying again.' : ''); K.draw(); focus(); });
+    });
+  }
+  function fill() { Object.keys(Plan.TABLES).forEach(function (t) { if (!Array.isArray(W.data[t])) W.data[t] = []; if (!Array.isArray(W.base[t])) W.base[t] = []; }); }
+  function setPin(o) {
+    err = !/^\d{4,12}$/.test(o.pin) ? 'Use 4 to 12 numbers for the PIN.' : o.pin !== o.again ? 'The two PINs don’t match.' : o.clue && o.clue.indexOf(o.pin) >= 0 ? 'The clue can’t have the PIN in it.' : '';
+    if (err) return K.draw();
+    busy = true; K.draw(); var salt = crypto.getRandomValues(new Uint8Array(16));
+    return derive(o.pin, salt).then(function (k) { busy = false; key = k; if (!W) W = { data: Plan.blank(), base: Plan.blank(), sheet: null, synced: 0 }; changing = false; putBox({ v: 1, salt: b64(salt), clue: o.clue || '', due: '' }); awake(); return keep().then(K.draw); }).catch(function () { busy = false; err = 'This browser can’t lock the page, so nothing was kept.'; K.draw(); });
+  }
+  function focus() { var f = document.getElementById('w-pin'); if (f) f.focus(); }
+  // Locks itself after five minutes without a tap, or a minute out of sight.
+  function awake() { clearTimeout(timer); if (W && !demo) timer = setTimeout(function () { if (busy) awake(); else lock(); }, IDLE); }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) left = Date.now(); else if (W && !busy && left && Date.now() - left > AWAY) lock(); });
+  document.addEventListener('pointerdown', awake); document.addEventListener('keydown', awake);
+
+  // ---- Its own Google file ----
+  function names() { return Object.keys(Plan.TABLES); }
+  function unsent() { return W && W.sheet ? names().reduce(function (n, t) { return n + Sync.changes(t, W.base[t], W.data[t]); }, 0) : 0; }
+  function copy(x) { return JSON.parse(JSON.stringify(x)); }
+  function sync(quiet, side) {
+    if (busy || !W || !W.sheet) return Promise.resolve();
+    busy = true; note = ''; K.draw(); var mine = W, start = copy(W.data), id = W.sheet.id, seen;
+    return Google.signIn().then(function () { return Google.read(id, names(), 'Holdings'); }).then(function (r) {
+      seen = r; var out = {}, all = {}, found = [], bad = [];
+      names().forEach(function (t) {
+        var m = Sync.merge(t, mine.base[t], start[t], r[t].rows), rows = m.rows;
+        // The person has already said which side to keep for anything changed in both.
+        if (side === 'file') m.clashes.forEach(function (c) { rows = rows.filter(function (x) { return x.id !== c.id; }).concat(c.theirs || []); });
+        if (!side) found = found.concat(m.clashes);
+        all[t] = rows; if (r[t].fixed || Sync.changes(t, r[t].rows, rows)) out[t] = rows; bad = bad.concat(Core.check(t, rows));
+      });
+      if (found.length) { clash = found.length; return null; }
+      if (bad.length) throw new Error(bad[0]);
+      return Google.write(id, out, seen).then(function () { return all; });
+    }).then(function (all) {
+      busy = false; if (W !== mine) return;
+      if (all) { clash = null; names().forEach(function (t) { W.data[t] = Sync.merge(t, start[t], W.data[t], all[t]).rows; W.base[t] = copy(all[t]); }); W.synced = Date.now(); }
+      return keep().then(function () { if (!typing()) K.draw(); });
+    }).catch(function (e) { busy = false; if (!quiet) note = e && e.message || 'Something went wrong. Nothing was lost.'; K.draw(); });
+  }
+  function typing() { var a = document.activeElement; return !!(a && a.closest && a.closest('[data-wf],[data-wt]')); }
+  function connect(how) {
+    note = ''; busy = true; var mine = W;
+    return (how === 'make' ? Google.make('Life Dashboard Wealth') : Google.pick('Choose your wealth file')).then(function (f) {
+      busy = false; if (!f || W !== mine) return K.draw();
+      if (f.id === K.mainSheet()) { note = 'That’s your main Life Dashboard sheet. Choose the wealth file.'; return K.draw(); }
+      busy = true; K.draw();
+      // Looked at first, so a wrong file is never changed.
+      return Google.read(f.id, names(), how === 'make' ? '' : 'Holdings').then(function () { busy = false; W.sheet = f; W.base = Plan.blank(); return sync(); });
+    }).catch(function (e) { busy = false; note = e && e.message || 'That didn’t work. Nothing was lost.'; K.draw(); });
+  }
+  function put(t, rows) { var bad = Core.check(t, rows); if (bad.length) { err = bad[0]; K.draw(); return false; } err = ''; W.data[t] = rows; keep(); if (W.sheet && Google.signedIn()) sync(true); return true; }
+  function newId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  // ---- The page ----
+  function mm(m) { return m ? MON[+m.slice(5, 7) - 1] + ' ' + m.slice(0, 4) : ''; }
+  function when(d) { var a = d.split('-').map(Number); return a[2] + '\u00a0' + MON[a[1] - 1].slice(0, 3) + (Math.abs(Core.num(d) - K.today()) > 300 ? '\u00a0' + a[0] : ''); }
+  function button(w, t, cls, more) { return '<button type="button" data-w="' + w + '"' + (cls ? ' class="' + cls + '"' : '') + (more || '') + '>' + t + '</button>'; }
+  function field(n, l, v, type, more) { return '<label>' + h(l) + '<input name="' + n + '" value="' + h(v == null ? '' : v) + '"' + (type === 'date' ? ' type="date"' : type === 'month' ? ' type="month"' : type === 'number' ? ' inputmode="decimal"' : type === 'pin' ? ' type="password" inputmode="numeric" autocomplete="off"' : '') + ' ' + (more || '') + '></label>'; }
+  function pick(n, l, v, opts) { return '<label>' + h(l) + '<select name="' + n + '">' + opts.map(function (x) { return '<option' + (x === v ? ' selected' : '') + '>' + h(x) + '</option>'; }).join('') + '</select></label>'; }
+  function wrong() { return (err ? '<div class="err" role="alert"><p>' + h(err) + '</p></div>' : ''); }
+  function head() { return '<div class="row" style="justify-content:space-between"><h1>Wealth</h1>' + (W && !demo ? button('lock', 'Lock') : '') + '</div>' + (W ? '<div class="notes">All in today’s money, so inflation is already taken off.</div>' : ''); }
+  function pinForm() {
+    return '<section class="pinbox"><h2>' + (changing ? 'Change the PIN' : 'Set a PIN for this page') + '</h2><p>It locks this page on this device. It locks again after five minutes, or when you leave the app.</p><form data-wf="set" novalidate>' + wrong() + field('pin', 'PIN, 4 to 12 numbers', '', 'pin', 'id="w-pin" maxlength="12"') + field('again', 'The same PIN again', '', 'pin', 'maxlength="12"') + field('clue', 'A clue, in case you forget it', '', 'text', 'maxlength="60" autocomplete="off"') + '<small>Anyone who picks up this device can see the clue.</small><div class="row"><button class="main"' + (busy ? ' disabled' : '') + '>' + (busy ? 'One moment…' : 'Set the PIN') + '</button>' + (changing ? button('cancel', 'Cancel') : '') + '</div></form></section>';
+  }
+  function locked() {
+    var b = box();
+    return '<section class="pinbox"><h2>Enter your PIN</h2><form data-wf="open" novalidate>' + wrong() + field('pin', 'PIN', '', 'pin', 'id="w-pin" maxlength="12"' + (busy ? ' disabled' : '')) + (b.clue ? '<p class="soft">Clue: ' + h(b.clue) + '</p>' : '') + '<div class="row"><button class="main"' + (busy ? ' disabled' : '') + '>' + (busy ? 'Opening…' : 'Open') + '</button>' + button('forgot', sure === 'forgot' ? 'Tap again to remove it from this device' : 'Forgotten it?', 'plain') + '</div>' + (sure === 'forgot' ? '<p class="soft">This removes the wealth details from this device, so you can set a new PIN and choose your file again. Your Google file isn’t touched. Anything not yet sent to it is lost.</p>' : '') + '</form></section>';
+  }
+  function message() {
+    return (note ? '<div class="err" role="alert"><p>' + h(note) + '</p></div>' : '') + (clash ? '<section><h2>Changed in two places</h2><p>' + (clash === 1 ? 'One thing was' : clash + ' things were') + ' changed here and in your wealth file. Which should I keep?</p><div class="row">' + button('mine', 'Keep this device’s') + button('file', 'Keep the file’s') + '</div></section>' : '');
+  }
+  function page() {
+    if (!demo && !(window.crypto && crypto.subtle)) return '<section><p>This browser can’t lock the page, so it won’t show it.</p></section>';
+    if (!W) return box() && box().data ? locked() : pinForm();
+    if (changing) return pinForm();
+    if (!W.data.Holdings.length) return message() + (W.sheet ? '' : '<section><h2>Your wealth file</h2><p>These figures are kept in a Google Sheet of their own, apart from the rest.</p><div class="row">' + (Google.ready() ? button('pick', busy ? 'Opening Google…' : 'Choose my wealth file', 'main') + button('make', 'Make a new one for me') : '') + '</div></section>') + addForm();
+    var t = Plan.totals(W.data), ok = Plan.ready(W.data);
+    return message() + askFor() + '<div class="pair">' + have(t) + (ok ? long_() : '<section><h2>How long the money lasts</h2><p class="soft">Fill in your plan below to see this.</p></section>') + '</div>' + past() +
+      (ok ? '<section><h2>Your wealth each April, to age ' + h(Plan.setting(W.data, 'last')) + '</h2><div class="ctl"><div>Growth above inflation<div class="pick">' + [0, 2, 4].map(function (g) { return '<button data-w="grow" data-v="' + g + '" aria-pressed="' + (g === growth) + '">' + (g ? g + '%' : 'None') + '</button>'; }).join('') + '</div></div>' + (Number(Plan.setting(W.data, 'inherit')) ? '<div>Inheritance<div class="pick"><button data-w="inh" data-v="1" aria-pressed="' + withInh + '">With it</button><button data-w="inh" data-v="" aria-pressed="' + !withInh + '">Without it</button></div></div>' : '') + '</div><div id="w-chart">' + chart() + '</div></section><hr><div class="pair"><div class="stack"><section><h2>Your plan, step by step</h2><div id="w-steps">' + steps() + '</div></section>' + assumed() + '</div><div class="stack">' + spending() + tryOut() + '</div></div>' : '<hr>' + spending() + assumed()) + planForm() + (ok ? '<section><details><summary>Year by year</summary><div id="w-years">' + years() + '</div></details></section>' : '') + keeping();
+  }
+  function opts(o) { return Object.assign({ growth: growth, inheritance: withInh }, trial, o || {}); }
+  function run(o) { return Plan.project(W.data, K.today(), opts(o)); }
+
+  function askFor() {
+    var l = Plan.due(W.data, K.today()); if (!l.length) return '';
+    return '<section class="ask"><h2>Time to update your pensions and ISA</h2><p>Send Claude a screenshot of each, or type them in here.</p><form data-wf="due" novalidate>' + wrong() + '<div class="flds">' + l.map(function (x) { var v = Plan.latest(W.data, x.id); return field(x.id, x.name + (v ? ', last ' + p(Number(v.amount)) : ''), '', 'number'); }).join('') + '</div><div class="row"><button class="main">Save</button></div></form></section>';
+  }
+  function have(t) {
+    var part = function (x) {
+      var r = x.row, v = x.amount, tag = r.kind === 'Not counted' ? K.tg('Not counted') : r.note ? K.tg(r.note) : '', on = open_ === r.id, line = { cls: on ? 'cur' : '', c: ['<button class="cell" data-w="see" data-id="' + h(r.id) + '" aria-expanded="' + on + '">' + h(r.name) + '</button>' + tag, x.date ? when(x.date) : '', v === null ? '–' : (r.kind === 'Mortgage' ? '−' : '') + p(v)] };
+      return on ? [line, '<tr><td colspan="3" class="formcell">' + detail(r) + '</td></tr>'] : [line];
+    };
+    var a = t.rows.filter(function (x) { return ['Pension', 'ISA', 'Savings'].indexOf(x.row.kind) >= 0; }), b = t.rows.filter(function (x) { return a.indexOf(x) < 0; }), join = function (l) { return l.map(part).reduce(function (q, x) { return q.concat(x); }, []); };
+    return '<section id="w-have"><h2>What you have today</h2>' + K.tb(['What', '#Checked', '#Amount'], join(a).concat(a.length && b.length ? [{ cls: 'sum', c: ['Pensions and savings', '', p(t.liquid)] }] : [], join(b)), ['Total wealth', '', p(t.all)]) + '<p class="soft" style="font-size:14px">Tap a line to update it or see what’s behind it.</p>' + (form === 'add' ? addForm() : '<div>' + button('add', 'Add something') + '</div>') + '</section>';
+  }
+  function detail(r) {
+    var l = Plan.history(W.data, r.id), f = W.data.Funds.filter(function (x) { return x.holding === r.id; }), last = f.reduce(function (m, x) { return x.date > m ? x.date : m; }, ''), up = function (v) { return '<span class="' + (v < 0 ? 'over' : 'under') + '">' + (v < 0 ? '−' : '+') + K.p0(Math.abs(v)) + '</span>'; }; f = f.filter(function (x) { return x.date === last; });
+    var S = function (k) { return Core.sum(f, function (x) { return Number(x[k]) || 0; }); };
+    return '<form data-wf="value" data-id="' + h(r.id) + '" novalidate>' + wrong() + '<div class="flds">' + field('amount', 'New amount', '', 'number') + field('date', 'Date', Core.iso(K.today()), 'date') + '</div><div class="row"><button class="main">Save</button>' + button('see', 'Close', '', ' data-id=""') + button('gone', sure === r.id ? 'Tap again to remove it' : 'Remove', 'plain', ' data-id="' + h(r.id) + '"') + '</div></form>' +
+      (f.length ? K.tb(['Fund, ' + when(last), '#Put in', '#Worth', '#Return'], f.map(function (x) { return [h(x.name), p(Number(x.paid) || 0), p(Number(x.amount)), up(Number(x.amount) - (Number(x.paid) || 0))]; }), ['Total', p(S('paid')), p(S('amount')), up(S('amount') - S('paid'))]) : '') +
+      (l.length > 1 ? K.tb(['Earlier balances', '#Amount', '#Change'], l.map(function (x, i) { var was = l[i + 1]; return [when(x.date), p(Number(x.amount)), was ? up(Number(x.amount) - Number(was.amount)) : '–']; })) : '');
+  }
+  function addForm() { return '<section><h2>Add something you own or owe</h2><form data-wf="add" novalidate>' + wrong() + '<div class="flds">' + field('name', 'What', '') + pick('kind', 'Kind', 'Pension', Plan.KINDS) + field('amount', 'Amount now', '', 'number') + field('date', 'Date', Core.iso(K.today()), 'date') + pick('ask', 'Ask for an update', 'Every quarter', ['Every quarter', 'No']) + '</div><div class="row"><button class="main">Save</button>' + button('cancel', 'Cancel') + '</div></form></section>'; }
+  function past() {
+    var l = Plan.past(W.data); if (l.length < 2) return '';
+    return '<section><h2>How it has changed</h2>' + K.tb(['Month', '#Pensions', '#ISA', '>#Savings', '>#House, less the mortgage', '#Total', '#Change'], l.map(function (x, i) { var was = l[i + 1], d = was ? x.t.all - was.t.all : 0; return [MON[+x.month.slice(5) - 1].slice(0, 3) + ' ' + x.month.slice(0, 4), p(x.t.Pension), p(x.t.ISA), p(x.t.Savings), p(x.t.House - x.t.Mortgage), p(x.t.all), was ? '<span class="' + (d < 0 ? 'over' : 'under') + '">' + (d < 0 ? '−' : '+') + K.p0(Math.abs(d)) + '</span>' : '–']; })) + '</section>';
+  }
+  function ends(r) { return r.end ? 'Age ' + r.endAge : 'Past ' + Plan.setting(W.data, 'last'); }
+  function long_() {
+    var i = Number(Plan.setting(W.data, 'inherit')), c = function (g, w) { return '<button class="cell" data-w="both" data-v="' + g + '" data-i="' + (w ? 1 : '') + '"' + (g === growth && (!i || w === withInh) ? ' aria-pressed="true"' : '') + '>' + ends(run({ growth: g, inheritance: w })) + '</button>'; };
+    return '<section id="w-long"><h2>How long the money lasts</h2>' + K.tb(i ? ['Growth above inflation', '#Without the inheritance', '#With it'] : ['Growth above inflation', '#Lasts until'], [0, 2, 4].map(function (g) { return [g ? g + '% a year' : 'None'].concat(i ? [c(g, false), c(g, true)] : [c(g, false)]); })) + '<p class="soft" style="font-size:14px">Tap one to see it in the chart. The house and savings aren’t used in any of these.</p></section>';
+  }
+  var BITS = [['house', 'House, less the mortgage', '#aab7bf'], ['cash', 'Savings', '#6a4ce2'], ['pen', 'Pensions', '#257de0'], ['taxed', 'Pensions, taxable part', '#257de0'], ['free', 'Pensions, tax-free part', '#00b894'], ['isa', 'ISA', '#f2a600'], ['inh', 'Inheritance', '#f47230']];
+  function chart() {
+    var R = run(), l = R.list, hi = Math.max.apply(null, l.map(function (x) { return x.all; }).concat(1)), at = function (m) { var n = Plan.months(m); for (var i = 0; i < l.length; i++) if (Plan.months(l[i].month) >= n) return i; return -1; }, small = innerWidth < 761;
+    var bars = l.map(function (x, i) { var y = 0; return '<button data-w="year" data-v="' + i + '" class="' + (sel === i ? 'on' : '') + '" aria-label="' + h(tell(x, i)) + '">' + BITS.map(function (b) { var v = x[b[0]] / hi * 100, o = v > 0.05 ? '<i style="bottom:' + y.toFixed(2) + '%;height:' + v.toFixed(2) + '%;background:' + b[2] + '"></i>' : ''; y += v; return o; }).join('') + '</button>'; }).join('');
+    var marks = [[Plan.setting(W.data, 'retire'), 'Retire'], [Number(Plan.setting(W.data, 'state')) ? Plan.setting(W.data, 'stateFrom') : '', small ? '' : 'State Pension'], [R.inherit, 'Inheritance'], [R.end, 'Runs out']].filter(function (m) { return m[0] && at(m[0]) > 0; }).map(function (m) { return [(at(m[0]) / l.length * 100).toFixed(2), m[1]]; });
+    return '<div class="evs">' + marks.map(function (m) { return '<span style="left:' + m[0] + '%">' + m[1] + '</span>'; }).join('') + '</div><div class="wc">' + bars + marks.map(function (m) { return '<div class="ev" style="left:' + m[0] + '%"></div>'; }).join('') + '</div><div class="wx">' + l.map(function (x, i) { return i && +x.month.slice(0, 4) % 5 === 0 ? '<span style="left:' + ((i + 0.5) / l.length * 100).toFixed(2) + '%">' + x.month.slice(0, 4) + '<br>' + x.age + '</span>' : ''; }).join('') + '</div><div class="key">' + BITS.filter(function (b) { return b[0] !== 'taxed' && l.some(function (x) { return x[b[0]] > 0; }); }).map(function (b) { return '<span><i style="background:' + b[2] + '"></i>' + b[1] + '</span>'; }).join('') + '</div><p class="soft" id="w-tip" aria-live="polite">' + h(tell(l[sel] || l[0], l[sel] ? sel : 0)) + '</p>';
+  }
+  function tell(x, i) { return (i ? mm(x.month) : 'Today') + ', age ' + x.age + ': ' + p(x.all) + ' in all. ' + BITS.filter(function (b) { return x[b[0]] >= 1; }).map(function (b) { return b[1] + ' ' + p(x[b[0]]); }).join('. ') + '.'; }
+  function steps() {
+    var R = run(), g = function (k) { return Plan.setting(W.data, k); }, n = function (k) { return Number(g(k)) || 0; }, l = [], add = function (m, a, b, from) { if (m) l.push([m, (from ? 'From ' : '') + mm(m), a, b || '']); };
+    if (n('payIn') !== n('payThen')) add(g('payUntil'), 'Last month of paying ' + p(n('payIn')) + ' a month into pensions. After that it’s', p(n('payThen')) + ' a month');
+    add(R.cleared, 'Mortgage cleared' + (n('mortOver') ? ', with ' + p(n('mortOver')) + ' off it each ' + MON[n('mortOverIn') - 1] : ''), p(0) + ' owed');
+    add(g('retire'), 'You retire at ' + R.age(Plan.months(g('retire'))) + '. Pensions by then', p(R.pot || 0));
+    if (n('free')) add(g('retire'), 'The tax-free part is used first' + (R.freeEnd ? ', until ' + mm(R.freeEnd) : ''), p((R.pot || 0) * n('free') / 100), true);
+    if (R.freeEnd && W.data.Holdings.some(function (x) { return x.kind === 'ISA'; })) add(R.freeEnd, 'Then the ISA' + (R.isaEnd ? ', until ' + mm(R.isaEnd) : ''), '', true);
+    if (n('state')) add(g('stateFrom'), 'State Pension starts, at ' + R.age(Plan.months(g('stateFrom'))) + (Core.yes(g('stateRises')) ? '' : '. It doesn’t go up each year'), p(n('state')) + ' a year');
+    if (R.inherit) add(R.inherit, 'Inheritance, not certain', p(trial.inherit != null ? trial.inherit : n('inherit')));
+    if (R.isaEnd) add(R.isaEnd, 'The taxable part of the pensions' + (R.inherit ? ', then the inheritance' : '') + (n('liveTax') ? '. Tax where you live is added' : ''), n('liveTax') ? p(n('liveTax')) + ' a year' : '', true);
+    l = l.map(function (x, i) { return [x, i]; }).sort(function (a, b) { return a[0][0] < b[0][0] ? -1 : a[0][0] > b[0][0] ? 1 : a[1] - b[1]; }).map(function (x) { return x[0]; });
+    l.push(R.end ? ['', mm(R.end), 'The money runs out. The house and savings are still there', 'Age ' + R.endAge] : ['', 'Past ' + g('last'), 'There’s still money left', '']);
+    return K.tb(['When', 'What happens', '#'], l.map(function (x) { return [x[1], h(x[2]), x[3]]; }));
+  }
+  function spending() {
+    var l = W.data['Yearly Spending'], out = l.filter(function (r) { return Number(r.amount) >= 0; }), in_ = l.filter(function (r) { return Number(r.amount) < 0; }), row = function (r) {
+      if (form === 'spend-' + r.id) return '<tr><td colspan="2" class="formcell">' + spendForm(r) + '</td></tr>';
+      return ['<button class="cell" data-w="spend" data-id="' + h(r.id) + '">' + h(r.name) + '</button>' + (r.note ? '<small class="all">' + h(r.note) + '</small>' : ''), p(Number(r.amount))]; };
+    return '<section id="w-spend"><h2>What you’ll spend a year, once retired</h2>' + (l.length ? K.tb(['In today’s prices', '#A year'], out.map(row).concat(in_.length ? [{ cls: 'sum', c: ['Spending', p(Core.sum(out, function (r) { return Number(r.amount); }))] }] : [], in_.map(row)), ['Needed from savings', p(Plan.need(W.data))]) : '') + '<p class="soft" style="font-size:14px">Tap a line to change it. The chart follows.</p>' + (form === 'spend-new' ? spendForm({ id: 'new' }) : '<div>' + button('spend', 'Add a line', '', ' data-id="new"') + '</div>') + '</section>';
+  }
+  function spendForm(r) { return '<form data-wf="spend" data-id="' + h(r.id) + '" novalidate>' + wrong() + '<div class="flds">' + field('name', 'What', r.name) + field('amount', 'A year, with a minus for money coming in', r.amount, 'text', 'inputmode="text"') + field('note', 'How it’s worked out', r.note) + '</div><div class="row"><button class="main">Save</button>' + button('cancel', 'Cancel') + (r.id === 'new' ? '' : button('unspend', sure === r.id ? 'Tap again to delete it' : 'Delete', 'plain', ' data-id="' + h(r.id) + '"')) + '</div></form>'; }
+  function tryOut() {
+    var t = Plan.totals(W.data), g = function (k) { return Plan.setting(W.data, k); }, v = function (k, d) { return trial[k] != null ? trial[k] : d; }, inh = Number(g('inherit')), f = function (k, l, x, type) { return '<label>' + l + '<input data-wt="' + k + '" ' + (type === 'month' ? 'type="month"' : 'inputmode="decimal"') + ' value="' + h(x) + '"></label>'; }, big = function (x) { return type_(x); }, type_ = function (x) { return Math.round(Number(x) || 0).toLocaleString('en-GB'); };
+    return '<section><h2>Try different figures</h2><div class="flds">' + f('need', 'Needed a year from savings', big(v('need', Plan.need(W.data)))) + (t.House ? f('house', 'House value', big(v('house', t.House))) : '') + f('retire', 'Month you retire', v('retire', g('retire')), 'month') + (inh ? f('inherit', 'Inheritance', big(v('inherit', inh))) + f('inheritOn', 'When it might come', v('inheritOn', g('inheritOn')), 'month') : '') + '</div><p class="soft" style="font-size:14px">These only change this page while you look. Your saved plan stays as it is.</p><div>' + button('reset', 'Put them back') + '</div></section>';
+  }
+  function assumed() { var l = W.data.Assumptions; return l.length ? '<section><h2>What the plan assumes</h2>' + K.tb(['', ''].slice(0, 1), l.map(function (r) { return '<tr><td>' + h(r.name) + '</td></tr>'; })) + '<p class="soft" style="font-size:14px">This is an estimate to plan with, not financial advice.</p></section>' : ''; }
+  function planForm() {
+    if (form !== 'plan') return '<div>' + button('plan', 'Change the plan’s dates and figures') + '</div>';
+    return '<section id="w-plan"><h2>Your plan’s dates and figures</h2><form data-wf="plan" novalidate>' + wrong() + '<div class="flds">' + Plan.FIELDS.map(function (f) { var v = Plan.setting(W.data, f.key); return f.type === 'yesno' ? pick(f.key, f.label, Core.yes(v) ? 'Yes' : 'No', ['Yes', 'No']) : field(f.key, f.label, v, f.type); }).join('') + '</div><div class="row"><button class="main">Save</button>' + button('cancel', 'Cancel') + '</div></form></section>';
+  }
+  function years() {
+    var k = function (v) { return v >= 1e6 ? K.p0(1).replace('1', (v / 1e6).toFixed(2)) + 'm' : p(v / 1000) + 'k'; }, l = run().list.slice(1), inh = l.some(function (x) { return x.inh > 0; });
+    return K.tb(['April', '#Age', '#Pensions', '#ISA'].concat(inh ? ['#Inheritance'] : [], ['>#House and savings', '#Total']), l.map(function (x) { return [x.month.slice(0, 4), x.age, k(x.pen + x.free + x.taxed), k(x.isa)].concat(inh ? [k(x.inh)] : [], [k(x.house + x.cash), k(x.all)]); }));
+  }
+  function keeping() {
+    if (demo) return ''; var n = unsent(), d = W.synced ? new Date(W.synced) : null, t = busy ? 'Checking your wealth file…' : !W.sheet ? 'Only on this device, locked with your PIN.' : n ? (n === 1 ? '1 change' : n + ' changes') + ' not sent to your wealth file yet.' : d ? 'Matched your wealth file at ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) + (d.toDateString() === new Date().toDateString() ? '' : ' on ' + d.getDate() + ' ' + MON[d.getMonth()]) + '.' : 'Not checked with your wealth file yet.';
+    return '<section><h2>Where this is kept</h2><p class="soft" id="w-line">' + t + '</p><div class="row">' + (W.sheet ? button('sync', n ? 'Send now' : 'Check now') + '<a href="https://docs.google.com/spreadsheets/d/' + encodeURIComponent(W.sheet.id) + '" target="_blank" rel="noopener">Open the file</a>' : Google.ready() ? button('pick', 'Choose my wealth file') + button('make', 'Make a new one for me') : '') + button('newpin', 'Change the PIN') + '</div></section>';
+  }
+
+  // ---- Taps ----
+  function redraw(ids) { ids.forEach(function (x) { var e = document.getElementById(x[0]); if (e) e.innerHTML = x[1](); }); var l = document.getElementById('w-long'); if (l) l.outerHTML = long_(); }
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-w]'); if (!b || !K) return; var d = b.dataset, w = d.w, was = sure; sure = '';
+    if (w === 'forgot') { if (was !== 'forgot') sure = 'forgot'; else wipe(); return K.draw(); }
+    if (w === 'cancel') { form = ''; err = ''; changing = false; return K.draw(); }
+    if (!W) return;
+    if (w === 'lock') return lock();
+    if (w === 'grow') growth = +d.v; else if (w === 'inh') withInh = !!d.v; else if (w === 'both') { growth = +d.v; if (Number(Plan.setting(W.data, 'inherit'))) withInh = !!d.i; }
+    else if (w === 'year') { sel = +d.v; var c = document.getElementById('w-chart'); if (c) c.innerHTML = chart(); return; }
+    else if (w === 'see') { open_ = open_ === d.id ? '' : d.id; err = ''; form = ''; } else if (w === 'add' || w === 'plan') { form = w; err = ''; open_ = ''; } else if (w === 'spend') { form = 'spend-' + d.id; err = ''; open_ = ''; }
+    else if (w === 'reset') trial = {}; else if (w === 'newpin') { changing = true; err = ''; }
+    else if (w === 'pick' || w === 'make') return connect(w); else if (w === 'sync') return sync(); else if (w === 'mine' || w === 'file') { clash = null; return sync(false, w); }
+    else if (w === 'gone') { if (was !== d.id) sure = d.id; else { open_ = ''; ['Values', 'Funds'].forEach(function (t) { W.data[t] = W.data[t].filter(function (r) { return r.holding !== d.id; }); }); put('Holdings', W.data.Holdings.filter(function (r) { return r.id !== d.id; })); } }
+    else if (w === 'unspend') { if (was !== d.id) sure = d.id; else { form = ''; put('Yearly Spending', W.data['Yearly Spending'].filter(function (r) { return r.id !== d.id; })); } }
+    K.draw(); if (w === 'newpin') focus(); if (w === 'plan') { var f = document.getElementById('w-plan'); if (f) f.scrollIntoView({ block: 'start' }); }
+  });
+  document.addEventListener('mouseover', function (e) { var b = e.target.closest && e.target.closest('[data-w=year]'), t = document.getElementById('w-tip'); if (b && t) t.textContent = b.getAttribute('aria-label'); });
+  document.addEventListener('input', function (e) {
+    var k = e.target.dataset && e.target.dataset.wt; if (!k || !W) return; var v = e.target.value.trim();
+    if (e.target.type === 'month') { if (v) trial[k] = v; else delete trial[k]; } else { v = v.replace(/[^0-9.]/g, ''); if (v) trial[k] = Number(v); else delete trial[k]; }
+    redraw([['w-chart', chart], ['w-steps', steps], ['w-years', years]]);
+  });
+  function clean(v) { return String(v || '').replace(/[£$€,\s]/g, '').replace('−', '-'); }
+  document.addEventListener('submit', function (e) {
+    var f = e.target, k = f.dataset.wf; if (!k || !K) return; e.preventDefault(); if (busy && k !== 'value') return;
+    var o = {}; [].forEach.call(f.elements, function (x) { if (x.name) o[x.name] = x.value.trim(); }); err = '';
+    if (k === 'open') return unlock(o.pin); if (k === 'set') return setPin(o); if (!W) return;
+    var add = function (id, amount, date) { return { id: newId(), holding: id, date: date, amount: clean(amount) }; }, vals = W.data.Values, with_ = function (n) { return vals.filter(function (r) { return !n.some(function (x) { return x.holding === r.holding && x.date === r.date; }); }).concat(n); };
+    if (k === 'value') { if (put('Values', with_([add(f.dataset.id, o.amount, o.date)]))) open_ = ''; }
+    else if (k === 'due') { var n = Object.keys(o).filter(function (x) { return o[x]; }).map(function (x) { return add(x, o[x], Core.iso(K.today())); }); if (n.length) put('Values', with_(n)); }
+    else if (k === 'add') { var id = newId(), row = { id: id, name: o.name, kind: o.kind, ask: o.ask, note: '' }, val = o.amount ? with_([add(id, o.amount, o.date)]) : vals, bad = Core.check('Values', val); if (bad.length) err = bad[0]; else if (put('Holdings', W.data.Holdings.concat(row))) { put('Values', val); form = ''; } }
+    else if (k === 'spend') { var sid = f.dataset.id, l = W.data['Yearly Spending'], r = { id: sid === 'new' ? newId() : sid, name: o.name, amount: clean(o.amount), note: o.note }; if (put('Yearly Spending', sid === 'new' ? l.concat(r) : l.map(function (x) { return x.id === sid ? r : x; }))) form = ''; }
+    else if (k === 'plan') { var wrong_ = Plan.FIELDS.filter(function (x) { var v = clean(o[x.key]); return v && (x.type === 'number' && !isFinite(Number(v)) || x.type === 'date' && Core.num(v) === null); })[0]; if (wrong_) err = '“' + wrong_.label + '” doesn’t look right.'; else if (put('Plan', Plan.FIELDS.map(function (x) { return { id: x.key, value: x.type === 'number' ? clean(o[x.key]) : o[x.key] }; }))) { form = ''; trial = {}; } }
+    K.draw();
+  });
+  return {
+    start: function (kit) { K = kit; }, head: head, page: page, wipe: wipe, focus: focus,
+    // Whether an update is due, known without the PIN.
+    due: function (today) { if (demo) return Plan.due(W.data, today).length > 0; if (W) return Plan.due(W.data, today).length > 0; var b = box(); return !!(b && b.data && b.due && Core.num(b.due) !== null && Core.num(b.due) <= today); },
+    // Made-up figures, never locked or kept.
+    demoIf: function (on, make) { if (on === demo) return; demo = on; W = on ? { data: make(), base: Plan.blank(), sheet: null, synced: 0 } : null; if (W) fill(); key = null; trial = {}; open_ = ''; form = ''; }
+  };
+})();
 
 // The page. Everything is kept on this device first, so it opens at once and works offline.
 // If a Google Sheet is connected, changes go there when you're signed in.
@@ -1089,6 +1467,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
     if (lim.length) { level = 2; bits.push(['trips', cap(who([lim[0].who])) + ' would go over a day limit', 'limits']); }
     var soon = Core.visaDates(S, t).filter(function (d) { return !d.covered && d.days <= Number(set('warn')) && d.in <= t; });
     if (soon.length) { level = Math.max(level, soon[0].days <= 3 ? 2 : 1); bits.push(['now', soon[0].kind === 'report' ? cap(whose(soon[0].who)) + ' 90-day report is due by ' + date(soon[0].date) : cap(who([soon[0].who])) + ' must leave or extend by ' + date(soon[0].date)]); }
+    if (shows('wealth') && Wealth.due(t)) { level = Math.max(level, 1); bits.push(['wealth', 'Pensions and ISA to update']); }
     if (shows('fitness') && S.Daily.length) { var fresh = S.Daily.reduce(function (m, r) { return r.date > m ? r.date : m; }, ''); if (t - Core.num(fresh) > 3) { level = Math.max(level, 1); bits.push(['fitness', 'Nothing from your watch since ' + date(Core.num(fresh))]); } }
     if (yesBudget()) { var kd = Core.keyDates(S, t).filter(function (d) { return d.days <= Number(set('warn')); }); if (kd.length) { level = Math.max(level, 1); bits.push([kd[0].row.area === 'House' && shows('house') ? 'house' : 'uk', kd.length === 1 ? kd[0].row.name + ': ' + date(kd[0].date) : kd.length + ' dates to deal with', 'dates']); } }
     var card = Core.arrivals(S, t).filter(function (x) { return x.what === 'card' && x.now && !x.done; }); if (card.length) { level = Math.max(level, 1); bits.push(['now', 'Arrival card to file']); }
@@ -1609,6 +1988,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
     if (g === 'Countries') return 'Home is ' + land(v('home')) + '. You live in ' + land(v('live')) + '.';
     if (g === 'Money') return price(1, v('homeMoney')) + ' = ' + (Core.same(v('homeMoney'), v('liveMoney')) ? '1' : Number(v('rate')).toLocaleString('en-GB') + ' ' + (v('liveMoney') === 'THB' ? 'baht' : v('liveMoney')));
     if (g === 'Tracking') return (Core.person(S, v('me')) ? 'You’re ' + Core.person(S, v('me')).name + '. ' : '') + 'Days are counted from ' + date(Core.num(v('first'))) + (Math.abs(Core.num(v('first')) - today()) > 300 ? '' : ' ' + v('first').slice(0, 4)) + '. Warnings start ' + v('warn') + ' days before a visa date.';
+    if (g === 'Wealth') return Core.yes(v('wealth')) ? 'On, behind a PIN. Its figures are in a file of their own.' : 'Off.';
     if (g === 'Fitness') {
       if (!Core.yes(v('fitness'))) return 'Off.';
       var a = aims('runsAim', 'runKmAim', 'km'), b = aims('swimsAim', 'swimMAim', 'm');
@@ -1654,17 +2034,18 @@ if (typeof module !== 'undefined') module.exports = demoData;
   }
 
   // ---- Drawing ----
-  var VIEWS = { now: 'Now', trips: 'Trips', uk: 'UK', live: 'Live', house: 'House', fitness: 'Fitness', setup: 'Set up', pack: 'Pack' };
-  function shows(v) { return v === 'uk' || v === 'live' || v === 'pack' ? yesBudget() : v === 'fitness' ? Core.yes(set('fitness')) : v === 'house' ? yesBudget() && (Core.same(set('home'), 'United Kingdom') || S.House.length > 0 || S['Budget Lines'].some(function (r) { return r.part === 'House'; })) : true; }
+  var VIEWS = { now: 'Now', trips: 'Trips', uk: 'UK', live: 'Live', house: 'House', wealth: 'Wealth', fitness: 'Fitness', setup: 'Set up', pack: 'Pack' };
+  function shows(v) { return v === 'uk' || v === 'live' || v === 'pack' ? yesBudget() : v === 'fitness' || v === 'wealth' ? Core.yes(set(v)) : v === 'house' ? yesBudget() && (Core.same(set('home'), 'United Kingdom') || S.House.length > 0 || S['Budget Lines'].some(function (r) { return r.part === 'House'; })) : true; }
   function label(v) { return v === 'uk' ? (Core.same(set('home'), 'United Kingdom') ? 'UK' : titled(set('home'))) : v === 'live' ? titled(live()) : v === 'pack' ? (packKind === 'live' ? (live() === 'Thailand' ? 'Thai agent pack' : titled(live()) + ' pack') : label('uk') + ' tax pack') : VIEWS[v]; }
   var COG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>';
   function draw() {
+    Wealth.demoIf(!!(D && D.demo), function () { return demoWealth(today()); });
     if (!D) return welcome();
     if (!S.People.length) view = 'setup';
     if (!shows(view)) view = 'now';
     var on = view === 'pack' ? packKind : view, tabs = Object.keys(VIEWS).filter(function (v) { return v !== 'setup' && v !== 'pack' && shows(v); });
-    var nav = '<div class="hd"><b>' + date(today(), true) + '</b>' + (S.People.length ? '<nav aria-label="Pages">' + tabs.map(function (v) { return '<button data-go="' + v + '"' + (v === on ? ' aria-current="page"' : '') + '>' + h(label(v)) + '</button>'; }).join('') + '</nav>' : '') + '<button class="cog" data-go="setup" aria-label="Set up" title="Set up"' + (view === 'setup' ? ' aria-current="page"' : '') + '>' + COG + '</button></div>';
-    var HEAD = { uk: ukHead, live: liveHead, house: houseHead }, BODY = { trips: trips, uk: ukPage, live: livePage, house: housePage, fitness: fitness, pack: pack, setup: setup };
+    var nav = '<div class="hd"><b>' + date(today(), true) + '</b>' + (S.People.length ? '<nav aria-label="Pages"' + (tabs.length > 6 ? ' class="many"' : '') + '>' + tabs.map(function (v) { return '<button data-go="' + v + '"' + (v === on ? ' aria-current="page"' : '') + '>' + h(label(v)) + '</button>'; }).join('') + '</nav>' : '') + '<button class="cog" data-go="setup" aria-label="Set up" title="Set up"' + (view === 'setup' ? ' aria-current="page"' : '') + '>' + COG + '</button></div>';
+    var HEAD = { uk: ukHead, live: liveHead, house: houseHead, wealth: Wealth.head }, BODY = { trips: trips, uk: ukPage, live: livePage, house: housePage, wealth: Wealth.page, fitness: fitness, pack: pack, setup: setup };
     $('app').innerHTML = (D.demo ? '<div class="demo"><div class="in row"><span>These people and figures are made up. Change anything you like.</span><button data-do="own">Start with my own details</button></div></div>' : '') + (S.People.length ? strip() : '') + (can ? '' : '<div class="strip red"><div class="in">This browser isn’t letting the app keep anything. Your changes will go when you close it.</div></div>') + linkLine() + (note ? '<div class="in" style="padding-block:12px"><div class="err" role="alert"><p>' + h(note) + '</p></div></div>' : '') + clashList() + '<header class="sea"><div class="in">' + nav + (view === 'now' ? top() + asks() + timeline() + visa() : HEAD[view] ? HEAD[view]() : '<h1>' + h(label(view)) + '</h1>') + '</div></header><main class="in">' + (view === 'now' ? errors('Flights') + errors('Checklist') + arriving() + facts() + soonList() : BODY[view]()) + '</main>';
   }
   function soonList() {
@@ -1677,7 +2058,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
   function put(t, row, done) { var r = copy(row), isNew = r.isNew; delete r.isNew; delete r.home; store(t, isNew ? S[t].concat(r) : S[t].map(function (x) { return x.id === r.id ? r : x; }), done); }
 
   document.addEventListener('submit', function (e) {
-    e.preventDefault(); var f = e.target;
+    e.preventDefault(); var f = e.target; if (f.dataset.wf) return;
     if (f.dataset.form === 'settings') { var o = read(f); store('Settings', Core.SETTINGS.map(function (c) { return { id: c.key, value: o[c.key] == null ? set(c.key) : o[c.key] }; }), function () { delete edit.settings; delete errs.typed; }); if (errs.Settings) { errs.typed = o; draw(); } return; }
     var t = keep(f), r = edit[t];
     if (t === 'Flights' && !r.arrive) r.arrive = r.leave;
@@ -1727,7 +2108,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
   function act(what) {
     if (what === 'demo' || what === 'own') { D = { data: what === 'demo' ? demoData(today()) : freshData(), base: blankData(), sheet: null, synced: 0, demo: what === 'demo' }; S = D.data; keepIt(); go(what === 'own' ? 'setup' : 'now'); }
     else if (what === 'pick' || what === 'make') connect(what);
-    else if (what === 'unlink' || what === 'wipe') { if (edit.ask !== what) { edit.ask = what; return draw(); } edit.ask = ''; if (what === 'unlink') { D.sheet = null; D.base = blankData(); clashes = []; keepIt(); return draw(); } try { localStorage.removeItem(KEY); } catch (e) {} D = null; S = null; clashes = []; note = ''; shown = ''; view = 'now'; draw(); }
+    else if (what === 'unlink' || what === 'wipe') { if (edit.ask !== what) { edit.ask = what; return draw(); } edit.ask = ''; if (what === 'unlink') { D.sheet = null; D.base = blankData(); clashes = []; keepIt(); return draw(); } try { localStorage.removeItem(KEY); } catch (e) {} Wealth.wipe(); D = null; S = null; clashes = []; note = ''; shown = ''; view = 'now'; draw(); }
     else if (what === 'save') save('Life Dashboard ' + Core.iso(today()) + '.json', JSON.stringify({ app: 'life-dashboard', version: 1, data: S }, null, 1), 'application/json');
     else if (what === 'print') print();
     else if (what === 'lists') lists();
@@ -1744,6 +2125,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
   document.addEventListener('click', checkSelf);
   // Another tab of the app changed something.
   window.addEventListener('storage', function (e) { if (e.key === KEY && !busy) { D = null; S = null; open(); quiet(); } });
+  Wealth.start({ h: h, tb: tb, tg: tg, p0: p0, today: today, draw: function () { draw(); }, showing: function () { return view === 'wealth'; }, mainSheet: function () { return D && D.sheet ? D.sheet.id : ''; } });
   open(); draw(); Google.warm().catch(function () {});
   // A dashboard left open overnight should show the new day.
   var seenDay = today(); document.addEventListener('visibilitychange', function () { if (!document.hidden && today() !== seenDay) { seenDay = today(); quiet(); } });

@@ -4,7 +4,7 @@ var Sync = (function () {
   var C = typeof Core !== 'undefined' ? Core : require('./core.js');
   var EPOCH = 25569; // what Google Sheets calls 1 January 1970
 
-  function norm(table, r) { var o = {}; C.TABLES[table].cols.forEach(function (c) { o[c.key] = r[c.key] == null ? '' : String(r[c.key]).trim(); }); return o; }
+  function norm(table, r) { var o = {}; C.table(table).cols.forEach(function (c) { o[c.key] = r[c.key] == null ? '' : String(r[c.key]).trim(); }); return o; }
   function same(table, a, b) { if (!a || !b) return !a === !b; return JSON.stringify(norm(table, a)) === JSON.stringify(norm(table, b)); }
   function byId(rows) { var m = Object.create(null); (rows || []).forEach(function (r) { m[r.id] = r; }); return m; }
 
@@ -32,7 +32,7 @@ var Sync = (function () {
   // The sheet's cells to rows. Columns are matched by heading, so they can be moved or added to.
   function fromCells(table, cells) {
     cells = cells || [];
-    var cols = C.TABLES[table].cols, heads = (cells[0] || []).map(function (x) { return String(x).trim(); }), at = cols.map(function (c) { return heads.indexOf(c.label); });
+    var cols = C.table(table).cols, heads = (cells[0] || []).map(function (x) { return String(x).trim(); }), at = cols.map(function (c) { return heads.indexOf(c.label); });
     if (!heads.length) return { rows: [], at: cols.map(function (_, i) { return i; }), blank: true, height: 0 };
     // Headings added by a newer version of the app are put in for you. Any other missing one is a mistake to fix by hand.
     var add = [], end = heads.length; at.forEach(function (x, i) { if (x < 0 && cols[i].late) { at[i] = end; add.push({ at: end++, label: cols[i].label }); } });
@@ -60,7 +60,7 @@ var Sync = (function () {
   function toCells(table, rows, at, height) {
     var high = Math.max(rows.length, height || 0), name = "'" + table + "'!";
     if (!high) return [];
-    return C.TABLES[table].cols.map(function (c, i) {
+    return C.table(table).cols.map(function (c, i) {
       var vals = []; for (var n = 0; n < high; n++) vals.push([rows[n] ? norm(table, rows[n])[c.key] : '']);
       return { range: name + letter(at[i]) + '2:' + letter(at[i]) + (high + 1), majorDimension: 'ROWS', values: vals };
     });

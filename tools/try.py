@@ -6,12 +6,13 @@ class H(http.server.SimpleHTTPRequestHandler):
     def log_message(self,*a): pass
 srv=http.server.ThreadingHTTPServer(('127.0.0.1',0),functools.partial(H,directory=os.path.join(ROOT,'docs'))); threading.Thread(target=srv.serve_forever,daemon=True).start()
 URL=f'http://127.0.0.1:{srv.server_port}/'
-sheet={'tabs':{'Notes':{'id':0,'rows':100,'cells':[['mine']]}},'calls':0,'deny':False}
+main={'tabs':{'Notes':{'id':0,'rows':100,'cells':[['mine']]}},'calls':0,'deny':False}
+sheet=main; second={'tabs':{'Other':{'id':0,'rows':100,'cells':[['mine']]}},'calls':0,'deny':False}
 def col(s):
     n=0
     for c in s: n=n*26+ord(c)-64
     return n-1
-def put(rng,vals):
+def put(rng,vals,sheet):
     m=re.match(r"'(.+)'!([A-Z]+)(\d+)",rng); t=sheet['tabs'][m[1]]; c0=col(m[2]); r0=int(m[3])-1
     assert r0+len(vals)<=t['rows'],'past the end of the sheet'; assert c0+max(map(len,vals))<=t.get('cols',26),'past the last column'
     for i,row in enumerate(vals):
@@ -21,7 +22,7 @@ def put(rng,vals):
             while len(line)<=c0+j: line.append('')
             line[c0+j]=v
 def google(route):
-    q=route.request; u=urllib.parse.urlparse(q.url); sheet['calls']+=1
+    q=route.request; u=urllib.parse.urlparse(q.url); sheet=second if '/WEALTH' in u.path else main; sheet['calls']+=1
     cors={'Access-Control-Allow-Origin':'*','Access-Control-Allow-Headers':'*'}
     if q.method=='OPTIONS': return route.fulfill(status=200,headers=cors)
     if sheet['deny']: return route.fulfill(status=403,headers=cors,body='{}')
@@ -31,7 +32,7 @@ def google(route):
         names=[x.strip("'") for x in urllib.parse.parse_qs(u.query)['ranges']]; r={'valueRanges':[{'values':json.loads(json.dumps(sheet['tabs'][n]['cells']))} for n in names]}
     elif u.path.endswith('/values:batchUpdate'):
         assert b['valueInputOption']=='RAW'
-        for d in b['data']: put(d['range'],d['values'])
+        for d in b['data']: put(d['range'],d['values'],sheet)
     elif u.path.endswith(':batchUpdate'):
         for x in b['requests']:
             if 'addSheet' in x: p=x['addSheet']['properties']; sheet['tabs'][p['title']]={'id':len(sheet['tabs']),'rows':p['gridProperties']['rowCount'],'cols':p['gridProperties']['columnCount'],'cells':[]}
@@ -39,7 +40,7 @@ def google(route):
     else: r={'sheets':[{'properties':{'sheetId':t['id'],'title':n,'gridProperties':{'rowCount':t['rows'],'columnCount':t.get('cols',26)}}} for n,t in sheet['tabs'].items()]}
     route.fulfill(status=200,headers=cors,content_type='application/json',body=json.dumps(r))
 GSI="window.google=window.google||{};google.accounts={oauth2:{hasGrantedAllScopes:()=>true,initTokenClient:c=>({requestAccessToken:()=>{if(c.scope!=='https://www.googleapis.com/auth/drive.file')throw 0;setTimeout(()=>c.callback({access_token:'PASS',expires_in:3600}),30)}})}};"
-PICK="window.gapi={load:(n,f)=>f()};const V=function(){};['setMode','setOwnedByMe','setLabel'].forEach(k=>V.prototype[k]=function(){return this});const B=function(){};['addView','setOAuthToken','setDeveloperKey','setAppId','setTitle'].forEach(k=>B.prototype[k]=function(){return this});B.prototype.setCallback=function(f){this.f=f;return this};B.prototype.build=function(){return{setVisible:()=>this.f({action:'picked',docs:[{id:'SHEET',name:'Life Dashboard'}]})}};google.picker={DocsView:V,PickerBuilder:B,ViewId:{},DocsViewMode:{},Action:{PICKED:'picked',CANCEL:'cancel'}};"
+PICK="window.gapi={load:(n,f)=>f()};const V=function(){};['setMode','setOwnedByMe','setLabel'].forEach(k=>V.prototype[k]=function(){return this});const B=function(){};['addView','setOAuthToken','setDeveloperKey','setAppId'].forEach(k=>B.prototype[k]=function(){return this});B.prototype.setTitle=function(t){this.t=t;return this};B.prototype.setCallback=function(f){this.f=f;return this};B.prototype.build=function(){return{setVisible:()=>this.f({action:'picked',docs:[/wealth/.test(this.t)?{id:window.PICKS||'WEALTH',name:'Wealth'}:{id:'SHEET',name:'Life Dashboard'}]})}};google.picker={DocsView:V,PickerBuilder:B,ViewId:{},DocsViewMode:{},Action:{PICKED:'picked',CANCEL:'cancel'}};"
 errs=[]
 def person(b,w,h,linked=True):
     c=b.new_context(viewport={'width':w,'height':h},service_workers='block'); p=c.new_page(); p.on('pageerror',lambda e:errs.append(str(e))); p.on('console',lambda m:m.type=='error' and '403' not in m.text and errs.append(m.text)); p.on('dialog',lambda d:errs.append('dialog'))
@@ -59,7 +60,7 @@ with sync_playwright() as pw:
     a=person(b,390,844,False); a.screenshot(path=OUT+'/welcome.png'); ok('offers a Google sheet from the start page',a.locator('text=already have a sheet').count()==1)
     a.click('text=Try it with'); a.screenshot(path=OUT+'/demo-phone.png',full_page=True); wide(a,'demo')
     ok('demo asks about a flight',a.locator('.ask').count()==1); a.click('.ask >> text="Yes"'); a.wait_for_timeout(100); a.reload(); a.wait_for_selector('nav'); ok('kept after a reload',a.locator('.ask').count()==0)
-    for t in ['Trips','Canada','Vietnam','Fitness']: a.click('nav >> text='+t); wide(a,t)
+    for t in ['Trips','Canada','Vietnam','Wealth','Fitness']: a.click('nav >> text='+t); wide(a,t)
     a.click('.cog'); wide(a,'Set up')
     a.click('nav >> text=Canada'); a.screenshot(path=OUT+'/demo-home.png',full_page=True); ok('pay in shows','3,080' in a.locator('#vary').inner_text() and '3,080' in a.locator('#left').inner_text())
     hf=lambda:a.locator('#tx tfoot tr').last.locator('td').last.inner_text(); ok('home lines add up to the list',hf().replace('$','').replace(',','').replace('CA','') in a.locator('#left').inner_text().replace(',','')); a.click('#tx >> text="Money in"'); ok('money in can be picked',a.locator('#tx tbody tr').count()==1 and '3,080' in hf()); a.click('#tx >> text="All"')
@@ -78,6 +79,14 @@ with sync_playwright() as pw:
     a.click('text=Start with my own'); 
     with a.expect_file_chooser() as f: a.click('button >> text=Load a copy')
     f.value.set_files(OUT+'/copy.json'); a.wait_for_selector('text=Copy loaded'); ok('copy loads back',a.locator('h1').inner_text()!='Set up')
+    # the wealth page: made-up figures need no PIN, real ones do
+    q=person(b,390,844,False); q.click('text=Try it with'); q.click('nav >> text=Wealth'); q.screenshot(path=OUT+'/demo-wealth.png',full_page=True); ok('the demo shows wealth with no lock',q.locator('#w-have').count()==1 and q.locator('text="Lock"').count()==0); before_=q.locator('#w-long').inner_text(); tot=q.locator('#w-have tfoot').inner_text()
+    q.fill('[data-wt=need]','90,000'); q.wait_for_timeout(80); ok('trying a figure changes how long it lasts',q.locator('#w-long').inner_text()!=before_ and q.evaluate("document.activeElement.dataset.wt")=='need'); q.click('text="Put them back"'); ok('and it goes back',q.locator('#w-long').inner_text()==before_)
+    q.click('#w-have >> text=Shares account'); ok('the funds are behind the line','World shares' in q.locator('#w-have').inner_text()); wide(q,'an open balance'); q.fill('form[data-wf=value] [name=amount]','£95,000'); q.click('form[data-wf=value] >> text=Save'); ok('a new balance changes the total',q.locator('#w-have tfoot').inner_text()!=tot)
+    q.click('#w-spend >> text=Health cover'); q.fill('form[data-wf=spend] [name=amount]','9000'); q.click('form[data-wf=spend] >> text=Save'); ok('spending changes what is needed','45,600' in q.locator('#w-spend tfoot').inner_text()); wide(q,'wealth'); q.click('text=Change the plan’s dates'); wide(q,'the plan form'); ok('nothing of it is kept in the demo',q.evaluate("localStorage['life-dashboard-wealth']||''")=='')
+    PINNED="JSON.stringify(localStorage['life-dashboard-wealth']||'')"
+    def turnon(p): p.click('.cog'); p.click('button[data-set=Wealth]'); p.select_option('#s-wealth','Yes'); p.click('form[data-form=settings] >> text=Save'); p.wait_for_timeout(80); p.click('nav >> text=Wealth')
+    def pin(p,v,again=None,clue=''): p.fill('#w-pin',v); p.fill('[name=again]',again or v); p.fill('[name=clue]',clue); p.click('form[data-wf=set] >> text=Set the PIN')
     # one person sets up and makes the sheet
     s=person(b,1200,900); s.click('text=Start with my own'); s.screenshot(path=OUT+'/setup.png',full_page=True); ok('other pages wait for a person',s.locator('nav').count()==0)
     add2=lambda p,n:(p.click('text="Add a person"'),p.fill('#r-name',n),p.click('form[data-t=People] >> text=Save'),p.wait_for_timeout(150))
@@ -124,5 +133,25 @@ with sync_playwright() as pw:
     s.evaluate(away); s.reload(); s.wait_for_selector('nav'); s.evaluate("google.accounts.oauth2.initTokenClient=c=>({requestAccessToken:()=>setTimeout(()=>c.error_callback({type:'popup_closed'}),20)})"); s.click('nav >> text=Trips'); s.wait_for_timeout(300); ok('a closed window is no fuss',s.locator('.err').count()==0 and 'Matched your sheet at' in s.locator('#linkline').inner_text() and s.locator('[data-sync]').is_enabled())
     s.evaluate(away); s.reload(); s.wait_for_selector('nav'); s.click('nav >> text=Trips >> nth=0',position={'x':2,'y':2},no_wait_after=True); s.click('text="Add a flight"'); s.fill('#f-flight','TYPING'); s.locator('h2').first.click(); s.wait_for_timeout(700); ok('typing is never lost to a check',s.input_value('#f-flight')=='TYPING' and 'auto2' in cash(s)); s.click('[data-cancel=Flights]')
     s.click('nav >> text=Now'); s.screenshot(path=OUT+'/linked.png',full_page=True)
+    # the wealth page with real figures: a PIN, a file of its own, and nothing readable on the device
+    g=person(b,390,844); g.click('text=I already have a sheet'); g.wait_for_selector('text=Matched your sheet'); turnon(g); g.screenshot(path=OUT+'/pin-set.png')
+    pin(g,'12'); ok('a short PIN is refused','Use 4 to 12' in g.locator('main').inner_text()); pin(g,'4821','4822'); ok('two different PINs are refused','don’t match' in g.locator('main').inner_text()); pin(g,'4821',clue='my 4821'); ok('the clue can’t give it away','clue can’t' in g.locator('main').inner_text()); pin(g,'4821',clue='A place'); g.wait_for_selector('text=Your wealth file')
+    g.evaluate("window.PICKS='SHEET'"); g.click('text=Choose my wealth file'); g.wait_for_selector('text=your main Life Dashboard sheet'); ok('the main sheet isn’t taken for it','Holdings' not in main['tabs']); g.evaluate("window.PICKS=''"); was=json.dumps(second['tabs']); g.click('text=Choose my wealth file'); g.wait_for_selector('text=isn’t the right one'); ok('a wrong file is left alone',was==json.dumps(second['tabs']))
+    def tab(n,rows): second['tabs'][n]={'id':len(second['tabs']),'rows':200,'cols':len(rows[0]),'cells':rows}
+    tab('Holdings',[['Id','What','Kind','Ask for an update','Note'],['pen','Big pension','Pension','Every quarter',''],['home','House','House','No','Estimate']]); tab('Values',[['Id','For','Date','Amount'],['v1','pen','2026-12-20','345678'],['v2','home','2026-12-20','200000']])
+    g.click('text=Choose my wealth file'); g.wait_for_selector('text=Matched your wealth file'); ok('the file fills the page','545,678' in g.locator('#w-have tfoot').inner_text().replace('£','')); ok('its other tabs are made',set(['Funds','Yearly Spending','Plan','Assumptions'])<=set(second['tabs'])); wide(g,'a wealth page without a plan')
+    st=lambda:g.evaluate("localStorage['life-dashboard-wealth']"); ok('nothing readable is kept',not any(x in st() for x in ('345678','Big pension','4821','WEALTH')) and 'A place' in st()); ok('and none of it is in the main copy','345678' not in g.evaluate("localStorage['life-dashboard-1']") and '345678' not in json.dumps(main['tabs']))
+    g.click('#w-have >> text=Big pension'); g.fill('form[data-wf=value] [name=amount]','350,000'); g.fill('form[data-wf=value] [name=date]','2027-01-04'); g.click('form[data-wf=value] >> text=Save'); g.wait_for_timeout(500); ok('a new balance reaches the file',any('350000' in r for r in second['tabs']['Values']['cells']) and 'Matched' in g.locator('#w-line').inner_text())
+    g.click('text="Lock"'); ok('it locks','Enter your PIN' in g.locator('main').inner_text() and '350' not in g.locator('main').inner_text()); g.reload(); g.wait_for_selector('nav'); g.click('nav >> text=Wealth'); ok('still locked after a reload, with the clue','Clue: A place' in g.locator('main').inner_text()); g.screenshot(path=OUT+'/locked.png')
+    def enter(v): g.fill('#w-pin',v); g.click('form[data-wf=open] button.main'); [g.wait_for_timeout(60) for _ in range(100) if g.locator('form[data-wf=open] button[disabled]').count()]
+    enter('1111'); ok('a wrong PIN shows nothing','isn’t right' in g.locator('main').inner_text()); enter('4821'); g.wait_for_selector('#w-have'); ok('the right one opens it','550,000' in g.locator('#w-have tfoot').inner_text())
+    second['tabs']['Values']['cells'][1][3]='345000'; g.click('#w-have >> text=Big pension'); g.evaluate("window.HID=0;Object.defineProperty(document,'hidden',{configurable:true,get:()=>window.HID===1});window.NOW=Date.now;window.HID=1;document.dispatchEvent(new Event('visibilitychange'));Date.now=()=>window.NOW()+7e4;window.HID=0;document.dispatchEvent(new Event('visibilitychange'));Date.now=window.NOW"); ok('a minute out of sight locks it','Enter your PIN' in g.locator('main').inner_text())
+    enter('4821'); g.wait_for_selector('#w-have'); g.click('text="Check now" >> nth=-1'); g.wait_for_timeout(500); g.click('#w-have >> text=Big pension'); ok('a change in the file comes through','345,000' in g.locator('#w-have').inner_text())
+    # changed here and in the file
+    ys=second['tabs']['Yearly Spending']['cells']; ys.append(['s1','Food','100','']); g.click('text="Check now" >> nth=-1'); g.wait_for_timeout(500); ys[1][2]='200'; g.click('#w-spend >> text=Food'); g.fill('form[data-wf=spend] [name=amount]','300'); g.click('form[data-wf=spend] >> text=Save'); g.wait_for_selector('text=Changed in two places'); ok('nothing is written while it’s undecided',ys[1][2]=='200'); g.click('text=Keep the file’s'); g.wait_for_timeout(500); ok('the side picked is kept','200' in g.locator('#w-spend').inner_text() and ys[1][2]=='200')
+    g.click('text="Lock"')
+    for v in ('1','2','3','4','5'): enter(v*4)
+    ok('five wrong tries mean a wait','Wait 3' in g.locator('main').inner_text() or 'Wait 2' in g.locator('main').inner_text()); enter('4821'); ok('even for the right PIN','Too many tries' in g.locator('main').inner_text())
+    g.evaluate("(()=>{const b=JSON.parse(localStorage['life-dashboard-wealth']);b.until=0;b.due='2026-01-01';localStorage['life-dashboard-wealth']=JSON.stringify(b)})()"); g.click('nav >> text=Now'); ok('the reminder shows without the PIN','Pensions and ISA to update' in g.locator('.strip').first.inner_text()); g.click('.strip >> text=Pensions and ISA to update'); g.click('text=Forgotten it?'); ok('forgetting it asks first',st() is not None); g.click('text=Tap again to remove it from this device'); ok('then starts afresh',g.evaluate("localStorage['life-dashboard-wealth']||''")=='' and 'Set a PIN' in g.locator('main').inner_text() and len(second['tabs']['Values']['cells'])>2)
     print('page errors:',errs); b.close()
 sys.exit(1 if errs else 0)

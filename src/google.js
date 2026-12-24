@@ -42,27 +42,28 @@ var Google = (function () {
   }
   function at(id, rest) { return API + '/' + encodeURIComponent(id) + (rest || ''); }
 
-  function pick() {
+  function pick(title) {
     return signIn().then(function () { return script('https://apis.google.com/js/api.js'); }).then(function () { return new Promise(function (ok) { gapi.load('picker', ok); }); }).then(function () {
       return new Promise(function (ok) {
         var P = google.picker, own = new P.DocsView(P.ViewId.SPREADSHEETS).setMode(P.DocsViewMode.LIST), shared = new P.DocsView(P.ViewId.SPREADSHEETS).setMode(P.DocsViewMode.LIST).setOwnedByMe(false).setLabel('Shared with me');
-        new P.PickerBuilder().addView(own).addView(shared).setOAuthToken(pass).setDeveloperKey(CONFIG.apiKey).setAppId(CONFIG.project).setTitle('Choose your Life Dashboard sheet').setCallback(function (d) {
+        new P.PickerBuilder().addView(own).addView(shared).setOAuthToken(pass).setDeveloperKey(CONFIG.apiKey).setAppId(CONFIG.project).setTitle(title || 'Choose your Life Dashboard sheet').setCallback(function (d) {
           if (d.action === P.Action.PICKED) ok({ id: d.docs[0].id, name: d.docs[0].name }); else if (d.action === P.Action.CANCEL) ok(null);
         }).build().setVisible(true);
       });
     });
   }
-  function make() { return signIn().then(function () { return call(API, 'POST', { properties: { title: 'Life Dashboard' } }); }).then(function (r) { return { id: r.spreadsheetId, name: r.properties.title }; }); }
+  function make(title) { return signIn().then(function () { return call(API, 'POST', { properties: { title: title || 'Life Dashboard' } }); }).then(function (r) { return { id: r.spreadsheetId, name: r.properties.title }; }); }
 
-  // Reads every tab, making any that are missing.
-  function read(id) {
-    var names = Object.keys(Core.TABLES), tabs = {};
+  // Reads every tab, making any that are missing. With must, a file without that tab is left alone.
+  function read(id, names, must) {
+    names = names || Object.keys(Core.TABLES); var tabs = {};
     var look = function () { return call(at(id, '?fields=' + encodeURIComponent('sheets.properties(sheetId,title,gridProperties)'))).then(function (r) { tabs = {}; r.sheets.forEach(function (s) { tabs[s.properties.title] = { id: s.properties.sheetId, rows: (s.properties.gridProperties || {}).rowCount || 0, cols: (s.properties.gridProperties || {}).columnCount || 0 }; }); }); };
     return look().then(function () {
       var gone = names.filter(function (n) { return !tabs[n]; });
+      if (must && gone.indexOf(must) >= 0) throw new Error('That file isn’t the right one: it has no “' + must + '” tab. Nothing in it was changed.');
       if (!gone.length) return;
-      return call(at(id, ':batchUpdate'), 'POST', { requests: gone.map(function (n) { return { addSheet: { properties: { title: n, gridProperties: { rowCount: 200, columnCount: Core.TABLES[n].cols.length, frozenRowCount: 1 } } } }; }) }).then(look).then(function () {
-        return call(at(id, '/values:batchUpdate'), 'POST', { valueInputOption: 'RAW', data: gone.map(function (n) { return { range: "'" + n + "'!A1", values: [Core.TABLES[n].cols.map(function (c) { return c.label; })] }; }) });
+      return call(at(id, ':batchUpdate'), 'POST', { requests: gone.map(function (n) { return { addSheet: { properties: { title: n, gridProperties: { rowCount: 200, columnCount: Core.table(n).cols.length, frozenRowCount: 1 } } } }; }) }).then(look).then(function () {
+        return call(at(id, '/values:batchUpdate'), 'POST', { valueInputOption: 'RAW', data: gone.map(function (n) { return { range: "'" + n + "'!A1", values: [Core.table(n).cols.map(function (c) { return c.label; })] }; }) });
       });
     }).then(function () {
       return call(at(id, '/values:batchGet?valueRenderOption=UNFORMATTED_VALUE&dateTimeRenderOption=SERIAL_NUMBER&' + names.map(function (n) { return 'ranges=' + encodeURIComponent("'" + n + "'"); }).join('&')));

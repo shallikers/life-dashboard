@@ -132,6 +132,7 @@
     if (lim.length) { level = 2; bits.push(['trips', cap(who([lim[0].who])) + ' would go over a day limit', 'limits']); }
     var soon = Core.visaDates(S, t).filter(function (d) { return !d.covered && d.days <= Number(set('warn')) && d.in <= t; });
     if (soon.length) { level = Math.max(level, soon[0].days <= 3 ? 2 : 1); bits.push(['now', soon[0].kind === 'report' ? cap(whose(soon[0].who)) + ' 90-day report is due by ' + date(soon[0].date) : cap(who([soon[0].who])) + ' must leave or extend by ' + date(soon[0].date)]); }
+    if (shows('wealth') && Wealth.due(t)) { level = Math.max(level, 1); bits.push(['wealth', 'Pensions and ISA to update']); }
     if (shows('fitness') && S.Daily.length) { var fresh = S.Daily.reduce(function (m, r) { return r.date > m ? r.date : m; }, ''); if (t - Core.num(fresh) > 3) { level = Math.max(level, 1); bits.push(['fitness', 'Nothing from your watch since ' + date(Core.num(fresh))]); } }
     if (yesBudget()) { var kd = Core.keyDates(S, t).filter(function (d) { return d.days <= Number(set('warn')); }); if (kd.length) { level = Math.max(level, 1); bits.push([kd[0].row.area === 'House' && shows('house') ? 'house' : 'uk', kd.length === 1 ? kd[0].row.name + ': ' + date(kd[0].date) : kd.length + ' dates to deal with', 'dates']); } }
     var card = Core.arrivals(S, t).filter(function (x) { return x.what === 'card' && x.now && !x.done; }); if (card.length) { level = Math.max(level, 1); bits.push(['now', 'Arrival card to file']); }
@@ -652,6 +653,7 @@
     if (g === 'Countries') return 'Home is ' + land(v('home')) + '. You live in ' + land(v('live')) + '.';
     if (g === 'Money') return price(1, v('homeMoney')) + ' = ' + (Core.same(v('homeMoney'), v('liveMoney')) ? '1' : Number(v('rate')).toLocaleString('en-GB') + ' ' + (v('liveMoney') === 'THB' ? 'baht' : v('liveMoney')));
     if (g === 'Tracking') return (Core.person(S, v('me')) ? 'You’re ' + Core.person(S, v('me')).name + '. ' : '') + 'Days are counted from ' + date(Core.num(v('first'))) + (Math.abs(Core.num(v('first')) - today()) > 300 ? '' : ' ' + v('first').slice(0, 4)) + '. Warnings start ' + v('warn') + ' days before a visa date.';
+    if (g === 'Wealth') return Core.yes(v('wealth')) ? 'On, behind a PIN. Its figures are in a file of their own.' : 'Off.';
     if (g === 'Fitness') {
       if (!Core.yes(v('fitness'))) return 'Off.';
       var a = aims('runsAim', 'runKmAim', 'km'), b = aims('swimsAim', 'swimMAim', 'm');
@@ -697,17 +699,18 @@
   }
 
   // ---- Drawing ----
-  var VIEWS = { now: 'Now', trips: 'Trips', uk: 'UK', live: 'Live', house: 'House', fitness: 'Fitness', setup: 'Set up', pack: 'Pack' };
-  function shows(v) { return v === 'uk' || v === 'live' || v === 'pack' ? yesBudget() : v === 'fitness' ? Core.yes(set('fitness')) : v === 'house' ? yesBudget() && (Core.same(set('home'), 'United Kingdom') || S.House.length > 0 || S['Budget Lines'].some(function (r) { return r.part === 'House'; })) : true; }
+  var VIEWS = { now: 'Now', trips: 'Trips', uk: 'UK', live: 'Live', house: 'House', wealth: 'Wealth', fitness: 'Fitness', setup: 'Set up', pack: 'Pack' };
+  function shows(v) { return v === 'uk' || v === 'live' || v === 'pack' ? yesBudget() : v === 'fitness' || v === 'wealth' ? Core.yes(set(v)) : v === 'house' ? yesBudget() && (Core.same(set('home'), 'United Kingdom') || S.House.length > 0 || S['Budget Lines'].some(function (r) { return r.part === 'House'; })) : true; }
   function label(v) { return v === 'uk' ? (Core.same(set('home'), 'United Kingdom') ? 'UK' : titled(set('home'))) : v === 'live' ? titled(live()) : v === 'pack' ? (packKind === 'live' ? (live() === 'Thailand' ? 'Thai agent pack' : titled(live()) + ' pack') : label('uk') + ' tax pack') : VIEWS[v]; }
   var COG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>';
   function draw() {
+    Wealth.demoIf(!!(D && D.demo), function () { return demoWealth(today()); });
     if (!D) return welcome();
     if (!S.People.length) view = 'setup';
     if (!shows(view)) view = 'now';
     var on = view === 'pack' ? packKind : view, tabs = Object.keys(VIEWS).filter(function (v) { return v !== 'setup' && v !== 'pack' && shows(v); });
-    var nav = '<div class="hd"><b>' + date(today(), true) + '</b>' + (S.People.length ? '<nav aria-label="Pages">' + tabs.map(function (v) { return '<button data-go="' + v + '"' + (v === on ? ' aria-current="page"' : '') + '>' + h(label(v)) + '</button>'; }).join('') + '</nav>' : '') + '<button class="cog" data-go="setup" aria-label="Set up" title="Set up"' + (view === 'setup' ? ' aria-current="page"' : '') + '>' + COG + '</button></div>';
-    var HEAD = { uk: ukHead, live: liveHead, house: houseHead }, BODY = { trips: trips, uk: ukPage, live: livePage, house: housePage, fitness: fitness, pack: pack, setup: setup };
+    var nav = '<div class="hd"><b>' + date(today(), true) + '</b>' + (S.People.length ? '<nav aria-label="Pages"' + (tabs.length > 6 ? ' class="many"' : '') + '>' + tabs.map(function (v) { return '<button data-go="' + v + '"' + (v === on ? ' aria-current="page"' : '') + '>' + h(label(v)) + '</button>'; }).join('') + '</nav>' : '') + '<button class="cog" data-go="setup" aria-label="Set up" title="Set up"' + (view === 'setup' ? ' aria-current="page"' : '') + '>' + COG + '</button></div>';
+    var HEAD = { uk: ukHead, live: liveHead, house: houseHead, wealth: Wealth.head }, BODY = { trips: trips, uk: ukPage, live: livePage, house: housePage, wealth: Wealth.page, fitness: fitness, pack: pack, setup: setup };
     $('app').innerHTML = (D.demo ? '<div class="demo"><div class="in row"><span>These people and figures are made up. Change anything you like.</span><button data-do="own">Start with my own details</button></div></div>' : '') + (S.People.length ? strip() : '') + (can ? '' : '<div class="strip red"><div class="in">This browser isn’t letting the app keep anything. Your changes will go when you close it.</div></div>') + linkLine() + (note ? '<div class="in" style="padding-block:12px"><div class="err" role="alert"><p>' + h(note) + '</p></div></div>' : '') + clashList() + '<header class="sea"><div class="in">' + nav + (view === 'now' ? top() + asks() + timeline() + visa() : HEAD[view] ? HEAD[view]() : '<h1>' + h(label(view)) + '</h1>') + '</div></header><main class="in">' + (view === 'now' ? errors('Flights') + errors('Checklist') + arriving() + facts() + soonList() : BODY[view]()) + '</main>';
   }
   function soonList() {
@@ -720,7 +723,7 @@
   function put(t, row, done) { var r = copy(row), isNew = r.isNew; delete r.isNew; delete r.home; store(t, isNew ? S[t].concat(r) : S[t].map(function (x) { return x.id === r.id ? r : x; }), done); }
 
   document.addEventListener('submit', function (e) {
-    e.preventDefault(); var f = e.target;
+    e.preventDefault(); var f = e.target; if (f.dataset.wf) return;
     if (f.dataset.form === 'settings') { var o = read(f); store('Settings', Core.SETTINGS.map(function (c) { return { id: c.key, value: o[c.key] == null ? set(c.key) : o[c.key] }; }), function () { delete edit.settings; delete errs.typed; }); if (errs.Settings) { errs.typed = o; draw(); } return; }
     var t = keep(f), r = edit[t];
     if (t === 'Flights' && !r.arrive) r.arrive = r.leave;
@@ -770,7 +773,7 @@
   function act(what) {
     if (what === 'demo' || what === 'own') { D = { data: what === 'demo' ? demoData(today()) : freshData(), base: blankData(), sheet: null, synced: 0, demo: what === 'demo' }; S = D.data; keepIt(); go(what === 'own' ? 'setup' : 'now'); }
     else if (what === 'pick' || what === 'make') connect(what);
-    else if (what === 'unlink' || what === 'wipe') { if (edit.ask !== what) { edit.ask = what; return draw(); } edit.ask = ''; if (what === 'unlink') { D.sheet = null; D.base = blankData(); clashes = []; keepIt(); return draw(); } try { localStorage.removeItem(KEY); } catch (e) {} D = null; S = null; clashes = []; note = ''; shown = ''; view = 'now'; draw(); }
+    else if (what === 'unlink' || what === 'wipe') { if (edit.ask !== what) { edit.ask = what; return draw(); } edit.ask = ''; if (what === 'unlink') { D.sheet = null; D.base = blankData(); clashes = []; keepIt(); return draw(); } try { localStorage.removeItem(KEY); } catch (e) {} Wealth.wipe(); D = null; S = null; clashes = []; note = ''; shown = ''; view = 'now'; draw(); }
     else if (what === 'save') save('Life Dashboard ' + Core.iso(today()) + '.json', JSON.stringify({ app: 'life-dashboard', version: 1, data: S }, null, 1), 'application/json');
     else if (what === 'print') print();
     else if (what === 'lists') lists();
@@ -787,6 +790,7 @@
   document.addEventListener('click', checkSelf);
   // Another tab of the app changed something.
   window.addEventListener('storage', function (e) { if (e.key === KEY && !busy) { D = null; S = null; open(); quiet(); } });
+  Wealth.start({ h: h, tb: tb, tg: tg, p0: p0, today: today, draw: function () { draw(); }, showing: function () { return view === 'wealth'; }, mainSheet: function () { return D && D.sheet ? D.sheet.id : ''; } });
   open(); draw(); Google.warm().catch(function () {});
   // A dashboard left open overnight should show the new day.
   var seenDay = today(); document.addEventListener('visibilitychange', function () { if (!document.hidden && today() !== seenDay) { seenDay = today(); quiet(); } });

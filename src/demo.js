@@ -3,7 +3,7 @@ function demoData(today) {
   var d = function (n) { return Core.iso(today + n); }, m = d(0).slice(0, 7), last = Core.iso(Core.num(m + '-01') - 1).slice(0, 7), before = Core.iso(Core.num(last + '-01') - 1).slice(0, 7), y = +d(0).slice(0, 4);
   var CA = 'Canada', VN = 'Vietnam', JP = 'Japan', line = function (id, name, where, amount, currency, per) { return { id: id, name: name, where: where, amount: String(amount), currency: currency, per: per, from: '', to: '', part: '', group: id === 'b3' ? 'Bills' : id === 'b4' ? 'Health cover' : '' }; };
   return {
-    Settings: [['home', CA], ['live', VN], ['first', d(-120)], ['homeMoney', 'CAD'], ['liveMoney', 'VND'], ['rate', '18500'], ['budget', 'Yes'], ['statementsFrom', before], ['warn', '14'], ['me', 'alex'], ['fitness', 'Yes'], ['stepsAim', '9000'], ['runsAim', '2'], ['runKmAim', '10'], ['swimsAim', '1'], ['swimMAim', '1000']].map(function (x) { return { id: x[0], value: x[1] }; }),
+    Settings: [['home', CA], ['live', VN], ['first', d(-120)], ['homeMoney', 'CAD'], ['liveMoney', 'VND'], ['rate', '18500'], ['budget', 'Yes'], ['statementsFrom', before], ['warn', '14'], ['me', 'alex'], ['wealth', 'Yes'], ['fitness', 'Yes'], ['stepsAim', '9000'], ['runsAim', '2'], ['runKmAim', '10'], ['swimsAim', '1'], ['swimMAim', '1000']].map(function (x) { return { id: x[0], value: x[1] }; }),
     People: [{ id: 'alex', name: 'Alex', start: CA, stay: '90', leaveBy: '', report: 'No', reportBy: '', leaveFor: '', reportFor: '', extend: '', visaBy: '' }, { id: 'priya', name: 'Priya', start: CA, stay: '90', leaveBy: '', report: 'No', reportBy: '', leaveFor: '', reportFor: '', extend: '', visaBy: '' }],
     Checklist: [], House: [], 'Pay and Interest': [{ id: 'pay1', date: last + '-25', kind: 'Pay', amount: '4100', tax: '820', note: '', net: '3080', ni: '', nest: '200', basic: '4100', extra: '', allow: '', many: '' }], 'Days Worked': [], 'Key Dates': [],
     'Runs and Swims': (function () { var l = [], k = 0; for (var n = -100; n < 0; n++) { if ((n * 7 + 700) % 3 === 1 && n % 5) l.push({ id: 'r' + ++k, date: d(n), kind: 'Run', metres: String(4200 + (k * 737) % 3900), seconds: String(1500 + (k * 311) % 1300), heart: String(138 + k % 14) }); if (n % 7 === -3) l.push({ id: 'r' + ++k, date: d(n), kind: 'Swim', metres: String(700 + (k * 97) % 600), seconds: String(1500 + (k * 53) % 500), heart: '' }); } return l; })(),
@@ -26,6 +26,17 @@ function demoData(today) {
     })(),
     'Regular Payments': [{ id: 'r1', name: 'Storage unit', amount: '120', currency: 'CAD', per: 'Month', account: 'maple', status: 'Yes', seen: '', how: 'Direct Debit', starts: '', next: 'Stays' }, { id: 'r2', name: 'Example Insurance', amount: '24.50', currency: 'CAD', per: 'Month', account: 'maple', status: 'Ask me', seen: last + '-24' }],
     Cash: [{ id: 'c1', date: d(-30), amount: '6000000', account: 'lotus', spread: '' }, { id: 'c2', date: d(-18), amount: '6000000', account: 'lotus', spread: '' }, { id: 'c3', date: d(-7), amount: '6000000', account: 'lotus', spread: '' }]
+  };
+}
+function demoWealth(today) {
+  var d = function (n) { return Core.iso(today + n); }, y = +Core.iso(today).slice(0, 4), v = function (holding, date, amount) { return { id: holding + date, holding: holding, date: date, amount: String(amount) }; }, hold = function (id, name, kind, ask, note) { return { id: id, name: name, kind: kind, ask: ask || 'No', note: note || '' }; };
+  return {
+    Holdings: [hold('pen', 'Workplace pension', 'Pension', 'Every quarter'), hold('isa', 'Shares account', 'ISA', 'Every quarter'), hold('cash', 'Savings', 'Savings'), hold('home', 'House in Canada', 'House', 'No', 'Estimate'), hold('loan', 'Mortgage', 'Mortgage'), hold('biz', 'Company shares', 'Not counted')],
+    Values: [v('pen', d(-95), 402000), v('isa', d(-95), 88000), v('cash', d(-95), 30000), v('home', d(-95), 500000), v('loan', d(-95), 64000), v('pen', d(-9), 410000), v('isa', d(-9), 91500), v('cash', d(-9), 31000), v('loan', d(-9), 61000)],
+    Funds: [{ id: 'f1', holding: 'isa', date: d(-9), name: 'World shares', paid: '52000', amount: '66500' }, { id: 'f2', holding: 'isa', date: d(-9), name: 'Bonds', paid: '26000', amount: '25000' }],
+    'Yearly Spending': [['rent', 'Flat', 21600, 'About 1,800 a month'], ['day', 'Day to day', 24000, 'About 2,000 a month'], ['health', 'Health cover', 4800, 'Likely to rise with age'], ['let', 'Rent from the house', -9000, 'After costs']].map(function (r) { return { id: r[0], name: r[1], amount: String(r[2]), note: r[3] }; }),
+    Plan: [['born', (y - 58) + '-03-12'], ['retire', (y + 3) + '-04'], ['state', 9000], ['stateFrom', (y + 7) + '-04'], ['payIn', 1200], ['payUntil', (y + 1) + '-03'], ['payThen', 800], ['mortPay', 1500], ['mortRate', 4.5], ['inherit', 150000], ['inheritOn', (y + 10) + '-12'], ['liveTax', 3000]].map(function (r) { return { id: r[0], value: String(r[1]) }; }),
+    Assumptions: [{ id: 'a1', name: 'The house is kept, and its value only keeps up with inflation' }]
   };
 }
 if (typeof module !== 'undefined') module.exports = demoData;
