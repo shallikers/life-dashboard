@@ -26,7 +26,7 @@ function unlink() {
 function bearer(fresh) {
   var p = PropertiesService.getScriptProperties(), t = JSON.parse(p.getProperty('token') || 'null'); if (!fresh && t && t.until > Date.now()) return t.token;
   var key = p.getProperty('key'); if (!key) throw new Error('No Garmin key yet. Use the Garmin menu in the sheet, then Link my Garmin.');
-  var r = UrlFetchApp.fetch(BASE + '/personalapitoken-service/personal-api/personal-api-key/token', { method: 'post', headers: { Authorization: 'ApiKey ' + key, Accept: 'application/json' }, muteHttpExceptions: true });
+  var r = UrlFetchApp.fetch(BASE + '/personalapitoken-service/personal-api/personal-api-key/token', { method: 'post', headers: { Authorization: 'ApiKey ' + key, Accept: '*/*' }, muteHttpExceptions: true });
   if (r.getResponseCode() === 401 || r.getResponseCode() === 403) throw new Error('The key is wrong, or it has expired. Make a new one in Garmin Connect and link it again.');
   if (r.getResponseCode() >= 300) throw new Error('Garmin answered with ' + r.getResponseCode() + '. Try again later.');
   var token = tokenIn(r.getContentText()); if (!token) throw new Error('Garmin’s answer had no pass in it.');
@@ -35,7 +35,7 @@ function bearer(fresh) {
 function tokenIn(text) { var j; try { j = JSON.parse(text); } catch (e) { return /^[\w-]+\.[\w-]+\.[\w-]+$/.test(text.trim()) ? text.trim() : ''; } if (typeof j === 'string') return j; return deep(j, ['access_token', 'accessToken', 'token', 'jwt']) || ''; }
 function get(path, raw) {
   for (var i = 0; i < 3; i++) {
-    var r = UrlFetchApp.fetch(BASE + path, { headers: { Authorization: 'Bearer ' + bearer(false), Accept: raw ? 'application/zip, application/octet-stream' : 'application/json' }, muteHttpExceptions: true }), c = r.getResponseCode();
+    var r = UrlFetchApp.fetch(BASE + path, { headers: { Authorization: 'Bearer ' + bearer(false), Accept: raw ? 'application/zip, application/x-zip-compressed, application/octet-stream' : 'application/json' }, muteHttpExceptions: true }), c = r.getResponseCode();
     if (c === 401 && i === 0) { bearer(true); continue; }
     if (c === 429 && i < 2) { Utilities.sleep(20000 * (i + 1)); continue; }
     if (c === 204 || c === 404) return null;

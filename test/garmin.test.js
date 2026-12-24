@@ -21,9 +21,9 @@ function world(o = {}) {
     Utilities: { sleep() {}, unzip: b => [{ getName: () => 'x_ACTIVITY.fit', getBytes: () => b.body }] },
     UrlFetchApp: { fetch: (url, q) => {
       const u = new URL(url); w.calls.push(u.pathname + u.search); assert.equal(u.origin, 'https://personal.connectapi.garmin.com');
-      if (u.pathname.endsWith('/token')) { w.auth++; return q.headers.Authorization === 'ApiKey GOOD' ? answer(200, 'aa.bb.cc') : answer(401, ''); }
+      if (u.pathname.endsWith('/token')) { w.auth++; if (q.headers.Accept !== '*/*') return answer(406, ''); return q.headers.Authorization === 'ApiKey GOOD' ? answer(200, 'aa.bb.cc') : answer(401, ''); }
       assert.equal(q.headers.Authorization, 'Bearer aa.bb.cc'); if (w.expire) { w.expire = false; return answer(401, ''); }
-      if (w.down && u.pathname.includes(w.down)) return answer(500, '');
+      assert.equal(q.headers.Accept, u.pathname.includes('/download') ? 'application/zip, application/x-zip-compressed, application/octet-stream' : 'application/json'); if (w.down && u.pathname.includes(w.down)) return answer(500, '');
       const span = u.pathname.match(/(\d{4}-\d\d-\d\d)\/(\d{4}-\d\d-\d\d)/) || [0, u.searchParams.get('startDate'), u.searchParams.get('endDate')], days = f => { const l = []; for (let d = C.num(span[1]); d <= C.num(span[2]); d++) l.push(f(C.iso(d), d)); return l; };
       if (span[1] && !u.pathname.includes('activitylist')) assert.ok(C.num(span[2]) - C.num(span[1]) < 28);
       if (u.pathname.includes('/steps/')) return answer(200, days((d, n) => ({ calendarDate: d, totalSteps: 9000 + n % 10, stepGoal: 5 })));
