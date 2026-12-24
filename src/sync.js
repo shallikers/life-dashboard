@@ -43,7 +43,10 @@ var Sync = (function () {
       cols.forEach(function (c, i) {
         var v = line[at[i]];
         if (typeof v === 'number' && (c.type === 'date' || c.type === 'month' || c.type === 'auto')) v = C.iso(Math.floor(v) - EPOCH).slice(0, c.type === 'month' ? 7 : 10);
+        // Google Sheets holds a time as part of a day, and people type 9:05 for 09:05.
+        if (c.type === 'time' && typeof v === 'number') { v = Math.round((v - Math.floor(v)) * 1440) % 1440; v = ('0' + Math.floor(v / 60)).slice(-2) + ':' + ('0' + v % 60).slice(-2); }
         r[c.key] = v == null ? '' : String(v).trim();
+        if (c.type === 'time') r[c.key] = r[c.key].replace(/^(\d):/, '0$1:').replace(/^(\d\d:\d\d):00$/, '$1');
         if (r[c.key]) any = true;
       });
       if (!any) return;

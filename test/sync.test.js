@@ -22,3 +22,19 @@ test('the demo passes its own checks on any day', () => {
   global.Core = C; const demo = require('../src/demo.js');
   for (const day of ['2026-12-23', '2027-01-01', '2028-02-29', '2027-03-31']) { const d = demo(C.num(day)); for (const t in C.TABLES) assert.deepEqual(C.check(t, d[t], d), [], day + ' ' + t); assert.equal(C.toConfirm(d, C.num(day)).length, 1); }
 });
+
+test('flight times and terminals: added to an older sheet, read however they are typed', () => {
+  const Co = require('../src/core.js'), Sy = require('../src/sync.js');
+  const heads = Co.TABLES.Flights.cols.filter(c => !c.late).map(c => c.label), row = ['f1', '2027-01-31', '2027-02-01', 'A', 'B', 'al', 'XX1', 'Booked'];
+  assert.deepEqual(Sy.fromCells('Flights', [heads, row]).add.map(x => x.label), ['Leaves at', 'Leaves from terminal', 'Lands at', 'Lands at terminal']);
+  const all = heads.concat('Leaves at', 'Leaves from terminal', 'Lands at', 'Lands at terminal'), read = (a, b) => Sy.fromCells('Flights', [all, row.concat(a, 2, b, 'Main')]).rows[0];
+  let r = read(0.892361111, '9:05'); assert.deepEqual([r.leaveAt, r.leaveFrom, r.arriveAt, r.arriveTo], ['21:25', '2', '09:05', 'Main']);
+  r = read('21:25:00', 0); assert.deepEqual([r.leaveAt, r.arriveAt], ['21:25', '00:00']);
+  const s = { People: [{ id: 'al', name: 'Al', start: 'A' }] };
+  assert.deepEqual(Co.check('Flights', [read('21:25', '')], s), []); assert.equal(Co.check('Flights', [read('9pm', '25:00')], s).length, 2);
+});
+test('two flights on one day count in the order they leave', () => {
+  const Co = require('../src/core.js'), f = (id, from, to, leaveAt) => ({ id, leave: '2027-01-10', arrive: '2027-01-10', from, to, people: 'al', status: 'Booked', leaveAt });
+  const s = { People: [{ id: 'al', name: 'Al', start: 'A' }], Flights: [f('2', 'B', 'C', '15:00'), f('1', 'A', 'B', '08:00')] };
+  assert.equal(Co.place(s, 'al', Co.num('2027-01-10')), 'C');
+});

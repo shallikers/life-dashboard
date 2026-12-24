@@ -56,7 +56,11 @@ var Core = (function () {
     'Flights': { one: 'flight', cols: [
       { key: 'id', label: 'Id', type: 'id' },
       { key: 'leave', label: 'Leaves', type: 'date', need: true },
+      { key: 'leaveAt', label: 'Leaves at', type: 'time', late: true, help: 'Local time' },
+      { key: 'leaveFrom', label: 'Leaves from terminal', type: 'text', late: true },
       { key: 'arrive', label: 'Arrives', type: 'date', need: true },
+      { key: 'arriveAt', label: 'Lands at', type: 'time', late: true, help: 'Local time' },
+      { key: 'arriveTo', label: 'Lands at terminal', type: 'text', late: true },
       { key: 'from', label: 'From', type: 'country', need: true },
       { key: 'to', label: 'To', type: 'country', need: true },
       { key: 'people', label: 'Who', type: 'people', need: true },
@@ -224,8 +228,8 @@ var Core = (function () {
       return people(f).indexOf(id) >= 0 && f.status !== 'Missed it' && f.status !== 'Cancelled' && num(f.leave) !== null;
     }).map(function (f) {
       var a = num(f.leave), b = num(f.arrive);
-      return { a: a, b: b === null || b < a ? a : b, to: f.to, id: f.id };
-    }).sort(function (x, y) { return x.a - y.a || x.b - y.b; });
+      return { a: a, b: b === null || b < a ? a : b, to: f.to, id: f.id, at: f.leaveAt || '' };
+    }).sort(function (x, y) { return x.a - y.a || (x.at && y.at ? x.at.localeCompare(y.at) : 0) || x.b - y.b; });
   }
   // The place counted for a day is where they are at the end of it. null means in the air.
   function placeFrom(start, ls, n) {
@@ -579,6 +583,7 @@ var Core = (function () {
         if (!v) { if (c.need) errs.push(name + ': fill in “' + c.label + '”.'); return; }
         if (c.type === 'date' && num(v) === null) errs.push(name + ': “' + c.label + '” is not a date.');
         if (c.type === 'month' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(v)) errs.push(name + ': “' + c.label + '” is not a month.');
+        if (c.type === 'time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(v)) errs.push(name + ': “' + c.label + '” needs a time like 21:25.');
         if (c.type === 'number' && !isFinite(Number(v))) errs.push(name + ': “' + c.label + '” is not a number.');
         if (table === 'Cash' && c.key === 'amount' && !(Number(v) > 0)) errs.push(name + ': the amount needs to be above 0.');
         if (c.type === 'choice' && c.options.indexOf(v) < 0) errs.push(name + ': choose “' + c.label + '” from the list.');
