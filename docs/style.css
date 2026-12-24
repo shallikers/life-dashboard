@@ -61,7 +61,7 @@ h1+p{font-size:18px}
 .pick{display:flex;gap:6px}.pick button,section>.row button:not(.main){min-height:34px;padding:0 12px;font-size:14px}.pick [aria-pressed=true]{background:var(--sea);color:#fff}
 details summary{cursor:pointer;color:var(--sea);font-weight:600;font-size:15px}
 .slim{display:none}.x small.pc{display:block}
-@media screen and (max-width:760px){.pair{grid-template-columns:1fr}.sums{grid-template-columns:1fr 1fr}.wide{display:none}.slim{display:inline}.x small{display:block}.x small.pc{display:none}.mo{width:100%}.mo select{flex:1}}
+@media screen and (max-width:760px){.pair{grid-template-columns:1fr}.sums{grid-template-columns:1fr 1fr}.wide{display:none}.slim{display:inline}#month .x th,#month .x td{font-size:14px}#month .x .n{padding-left:6px}.x small{display:block}.x small.pc{display:none}.mo{width:100%}.mo select{flex:1}}
 .onlyprint{display:none}
 main{padding-block:26px 56px;display:grid;gap:32px}
 section{display:grid;gap:10px;align-content:start}
