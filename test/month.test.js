@@ -1,0 +1,62 @@
+// One month, line by line: what counts as brought in, the home banks, the house, regular payments and payslips.
+const { test } = require('node:test'), assert = require('node:assert'), C = require('../src/core.js');
+const near = (a, b) => assert.ok(Math.abs(a - b) < 0.006, a + ' is not ' + b);
+let n = 0;
+const sp = (date, name, amount, o) => Object.assign({ id: 's' + ++n, date, name, amount: String(amount), currency: 'THB', where: 'Inside', group: 'Food shopping', kind: 'Everyday', account: 'card', part: '', paid: '' }, o);
+const home = o => Object.assign({ currency: 'GBP', where: 'Outside', account: 'bank' }, o);
+const base = () => { const s = {}; Object.keys(C.TABLES).forEach(t => { s[t] = []; }); return Object.assign(s, {
+  Settings: Object.entries({ home: 'United Kingdom', live: 'Thailand', homeMoney: 'GBP', liveMoney: 'THB', rate: '40', first: '2027-01-01', statementsFrom: '2027-01', me: 'a', budget: 'Yes' }).map(([id, value]) => ({ id, value })),
+  People: [{ id: 'a', name: 'Alex', start: 'Thailand', stay: '180' }],
+  Accounts: [{ id: 'bank', name: 'Bank', where: 'Outside', currency: 'GBP', statements: 'Every month', due: '3' }, { id: 'card', name: 'Card', where: 'Inside', currency: 'THB', statements: 'Every month', due: '3' }, { id: 'local', name: 'Local', where: 'Inside', currency: 'THB', statements: 'Only if used', due: '3', local: 'Yes' }] }); };
+
+test('cash counts in full on the day, with the machine’s fee', () => {
+  const s = base(); s.Cash = [{ id: 'c', date: '2027-02-10', amount: '10000', account: 'card' }]; s.Spending = [sp('2027-02-10', 'ATM fee', 250, { group: 'Fees' })];
+  near(C.broughtIn(s, '2027-02'), 10250); const m = C.moves(s, '2027-02'); assert.equal(m.length, 1); near(m[0].own, 10250); near(m[0].fee, 250); assert.equal(m[0].table, 'Cash');
+});
+test('a cash machine fee from another card or day stays on its own line', () => {
+  const s = base(); s.Cash = [{ id: 'c', date: '2027-02-10', amount: '10000', account: 'card' }]; s.Spending = [sp('2027-02-10', 'ATM fee', 250, { group: 'Fees', account: 'bank' }), sp('2027-02-11', 'ATM fee', 220, { group: 'Fees' })];
+  assert.equal(C.moves(s, '2027-02').length, 3); near(C.broughtIn(s, '2027-02'), 10470);
+});
+test('a transfer fee, and anything left out, isn’t brought in', () => {
+  const s = base(); s.Spending = [sp('2027-02-01', 'Transfer fees', 190, { group: 'Fees' }), sp('2027-02-02', 'Crypto', 300, { kind: 'Leave out' }), sp('2027-02-03', 'Shop', 100)];
+  near(C.broughtIn(s, '2027-02'), 100); near(C.sum(C.moves(s, '2027-02').filter(r => r.sent), r => r.own), 100);
+});
+test('money sent to an account held there counts once, on arrival', () => {
+  const s = base(); s.Spending = [sp('2027-02-01', 'To my local account', 500, home({ kind: 'Top-up', group: 'Other' })), sp('2027-02-05', 'Market', 3000, { account: 'local' })]; s.Cash = [{ id: 'c', date: '2027-02-06', amount: '2000', account: 'local' }];
+  near(C.broughtIn(s, '2027-02'), 20000); near(C.sum(C.moves(s, '2027-02').filter(r => r.sent), r => r.own), 20000);
+  const f = C.flow(s, '2027-02', C.num('2027-03-10')); near(f.out, 500);
+});
+test('the home banks add up, with the country you live in as one group', () => {
+  const s = base(); s['Budget Lines'] = [{ id: 'd', name: 'Day', where: 'Inside', amount: '1000', currency: 'THB', per: 'Day' }, { id: 'm', name: 'Mortgage', where: 'Outside', amount: '800', currency: 'GBP', per: 'Month', part: 'House' }, { id: 'f', name: 'Family', where: 'Outside', amount: '300', currency: 'GBP', per: 'Month', group: 'Family' }];
+  s.Spending = [sp('2027-02-03', 'Shop', 4000), sp('2027-02-04', 'Fee', 40, { group: 'Fees' }), sp('2027-02-01', 'Mortgage', 800, home({ group: 'Bills', kind: 'Regular', part: 'House' })), sp('2027-02-01', 'Family', 300, home({ group: 'Family', kind: 'Regular' })), sp('2027-02-07', 'Cinema', 20, home({ group: 'Fun' })), sp('2027-02-09', 'Sofa', 400, home({ group: 'Home', kind: 'One-off' })), sp('2027-02-10', 'Rent', 40000, { group: 'Rent', kind: 'Paid ahead' }), sp('2027-02-11', 'To savings', 99, home({ kind: 'Leave out' }))];
+  s['Pay and Interest'] = [{ id: 'p', date: '2027-02-28', kind: 'Pay', amount: '5000', tax: '900', net: '3700' }];
+  const f = C.flow(s, '2027-02', C.num('2027-03-10')), g = k => f.groups.find(x => x.name === k);
+  near(g('Thailand').spent, 101); near(g('Thailand').plan, 28 * 25); near(g('House').spent, 800); near(g('Everyday').spent, 20); near(g('Family').plan, 300);
+  near(f.oneOff, 400); near(f.ahead, 1000); near(f.spent, 1221); near(f.out, 2621); near(f.pay, 3700); near(f.left, 1079);
+  near(f.out, C.sum(C.moves(s, '2027-02').filter(r => r.kind !== 'Leave out'), r => r.home));
+});
+test('one payslip row for several months isn’t taken for a month’s pay', () => {
+  const s = base(); s['Pay and Interest'] = [{ id: 'p', date: '2027-02-28', kind: 'Pay', amount: '30000', tax: '900', net: '20000', many: '6' }]; assert.equal(C.takeHome(s, '2027-02'), null);
+});
+test('the house: the agent’s statement, then what you pay', () => {
+  const s = base(); s.House = [['Rent', 900], ['Agent fee', 90], ['Tax held back', 162], ['Mortgage interest', 500]].map(([kind, amount], i) => ({ id: 'h' + i, date: '2027-02-05', kind, amount: String(amount) }));
+  s.Spending = [sp('2027-02-01', 'Mortgage', 1800, home({ part: 'House', kind: 'Regular' })), sp('2027-02-01', 'Broadband', 25, home({ part: 'House', kind: 'Regular' }))];
+  const h = C.houseMonth(s, '2027-02'); near(h.sent, 648); near(h.out, 1825); near(h.cost, 1177);
+  near(C.flow(s, '2027-02', C.num('2027-03-10')).groups.find(x => x.name === 'House').spent, 1177);
+  assert.equal(C.houseMonth(s, '2027-03').any, false);
+});
+test('regular payments are matched to the month, newest first', () => {
+  const s = base(), reg = (id, name, amount, o) => Object.assign({ id, name, amount: String(amount), currency: 'GBP', per: 'Month', account: 'bank', status: 'Yes', how: 'Direct Debit', starts: '', next: '' }, o);
+  s['Regular Payments'] = [reg('a', 'Water', 50), reg('b', 'Water', 70), reg('c', 'Power', 100), reg('d', 'Gym', 30), reg('e', 'Helper', 800, { starts: '2027-06-01' }), reg('f', 'Music', 10, { how: 'Card' }), reg('g', 'Visa bill', 20, { next: 'Changes each month' })];
+  s.Spending = [sp('2027-02-02', 'WATER 1', 70, home()), sp('2027-02-03', 'Water 2', 50, home()), sp('2027-02-09', 'Power', 120, home()), sp('2027-02-12', 'Visa bill', 35, home()), sp('2027-02-08', 'Music', 10, home())];
+  let d = C.debits(s, '2027-02', ['Direct Debit', 'Standing order']); assert.deepEqual(d.list.map(x => x.reg.id), ['c', 'e', 'g', 'a', 'b']); near(d.total, 275); assert.equal(d.list[0].changed, true); assert.equal(d.list[2].changed, false);
+  s.Statements = [{ id: 'x', account: 'bank', month: '2027-02' }]; d = C.debits(s, '2027-02', ['Direct Debit']); assert.equal(d.list.find(x => x.reg.id === 'd').missing, true); near(d.total, 275);
+  assert.equal(C.debits(s, '2027-02', ['Card']).list.length, 1);
+});
+test('payslips run by the home tax year, newest first, with gaps shown', () => {
+  const s = base(), y = C.homeYear(s, C.num('2027-08-01')), p = (id, date, o) => Object.assign({ id, date, kind: 'Pay', amount: '1000', tax: '200', ni: '50', many: '' }, o);
+  s['Pay and Interest'] = [p('a', '2027-06-30', { many: '3', amount: '3000', tax: '600', ni: '150' }), p('b', '2027-08-31'), { id: 'i', date: '2027-07-01', kind: 'Savings interest', amount: '9', tax: '0' }, p('old', '2027-03-31')];
+  const r = C.payslips(s, y, C.num('2027-09-10')); assert.deepEqual(r.list.map(x => x.month), ['2027-08', '2027-07', '2027-06', '2027-05', '2027-04']); assert.equal(r.missing, 4); near(r.amount, 4000); near(r.tax, 800); near(r.ni, 200);
+  s['Pay and Interest'] = [p('b', '2027-08-31')]; assert.deepEqual(C.payslips(s, y, C.num('2027-09-10')).list.map(x => x.month), ['2027-08']);
+  s['Pay and Interest'] = []; assert.equal(C.payslips(s, y, C.num('2027-09-10')), null);
+});

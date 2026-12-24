@@ -1,7 +1,7 @@
 // The page. Everything is kept on this device first, so it opens at once and works offline.
 // If a Google Sheet is connected, changes go there when you're signed in.
 (function () {
-  var KEY = 'life-dashboard-1', D = null, S = null, view = 'now', edit = {}, errs = {}, busy = false, clashes = [], note = '', can = true, shown = '', all = false, wide = {}, fitYear = '', taxAt = null, packYear = '';
+  var KEY = 'life-dashboard-1', D = null, S = null, view = 'now', edit = {}, errs = {}, busy = false, clashes = [], note = '', can = true, shown = '', wide = {}, fitYear = '', taxAt = null, packYear = '', packKind = 'uk', filt = {};
   var $ = function (id) { return document.getElementById(id); };
   var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -122,19 +122,19 @@
   function strip() {
     var t = today(), bits = [], level = 0, st = yesBudget() ? Core.statements(S, t) : [];
     var gone = st.filter(function (x) { return x.state === 'missing' || x.state === 'late'; });
-    if (gone.length) { level = gone.some(function (x) { return x.state === 'late'; }) ? 2 : 1; bits.push(['budget', gone.length === 1 ? gone[0].name + ', ' + month(gone[0].month) + ': statement missing' : gone.length + ' statements missing']); }
+    if (gone.length) { level = gone.some(function (x) { return x.state === 'late'; }) ? 2 : 1; bits.push(['uk', gone.length === 1 ? gone[0].name + ', ' + month(gone[0].month) + ': statement missing' : gone.length + ' statements missing', 'statements']); }
     var ask = Core.toConfirm(S, t); if (ask.length) { level = Math.max(level, 1); bits.push(['now', ask.length === 1 ? '1 flight to confirm' : ask.length + ' flights to confirm']); }
-    if (yesBudget()) { var odd = Core.cash(S, t).parts.filter(function (p) { return p.ask; }); if (odd.length) { level = Math.max(level, 1); bits.push(['budget', 'Check a cash withdrawal']); }
-      var q = S.Spending.filter(function (r) { return r.kind === 'Ask me'; }).length, nr = Core.newRegular(S).length, nm = S['Regular Payments'].filter(function (r) { return r.status === 'Not mine'; }).length;
-      if (nm) { level = 2; bits.push(['budget', nm === 1 ? 'A payment you didn’t recognise' : nm + ' payments you didn’t recognise']); }
-      if (nr) { level = Math.max(level, 1); bits.push(['budget', nr === 1 ? '1 new regular payment to confirm' : nr + ' new regular payments to confirm']); }
-      if (q) { level = Math.max(level, 1); bits.push(['budget', q === 1 ? '1 payment to sort' : q + ' payments to sort']); } }
+    if (yesBudget()) { var odd = Core.cash(S, t).parts.filter(function (p) { return p.ask; }); if (odd.length) { level = Math.max(level, 1); bits.push(['live', 'Check a cash withdrawal', 'cash']); }
+      var ask_ = S.Spending.filter(function (r) { return r.kind === 'Ask me'; }), q = ask_.length, nr = Core.newRegular(S).length, nm = S['Regular Payments'].filter(function (r) { return r.status === 'Not mine'; }).length;
+      if (nm) { level = 2; bits.push(['uk', nm === 1 ? 'A payment you didn’t recognise' : nm + ' payments you didn’t recognise']); }
+      if (nr) { level = Math.max(level, 1); bits.push(['uk', nr === 1 ? '1 new regular payment to confirm' : nr + ' new regular payments to confirm']); }
+      if (q) { level = Math.max(level, 1); bits.push([ask_.some(function (r) { return r.where === 'Inside'; }) ? 'live' : 'uk', q === 1 ? '1 payment to sort' : q + ' payments to sort']); } }
     var lim = Core.limits(S, t).filter(function (l) { return l.state === 'now' && !l.ok && (l.most || l.to - t < 60) || l.state !== 'over' && l.most && !l.ok; });
     if (lim.length) { level = 2; bits.push(['trips', cap(who([lim[0].who])) + ' would go over a day limit', 'limits']); }
     var soon = Core.visaDates(S, t).filter(function (d) { return !d.covered && d.days <= Number(set('warn')) && d.in <= t; });
     if (soon.length) { level = Math.max(level, soon[0].days <= 3 ? 2 : 1); bits.push(['now', soon[0].kind === 'report' ? cap(whose(soon[0].who)) + ' 90-day report is due by ' + date(soon[0].date) : cap(who([soon[0].who])) + ' must leave or extend by ' + date(soon[0].date)]); }
     if (shows('fitness') && S.Daily.length) { var fresh = S.Daily.reduce(function (m, r) { return r.date > m ? r.date : m; }, ''); if (t - Core.num(fresh) > 3) { level = Math.max(level, 1); bits.push(['fitness', 'Nothing from your watch since ' + date(Core.num(fresh))]); } }
-    if (shows('home')) { var kd = Core.keyDates(S, t).filter(function (d) { return d.days <= Number(set('warn')); }); if (kd.length) { level = Math.max(level, 1); bits.push(['home', kd.length === 1 ? kd[0].row.name + ': ' + date(kd[0].date) : kd.length + ' dates to deal with', 'dates']); } }
+    if (yesBudget()) { var kd = Core.keyDates(S, t).filter(function (d) { return d.days <= Number(set('warn')); }); if (kd.length) { level = Math.max(level, 1); bits.push([kd[0].row.area === 'House' && shows('house') ? 'house' : 'uk', kd.length === 1 ? kd[0].row.name + ': ' + date(kd[0].date) : kd.length + ' dates to deal with', 'dates']); } }
     var card = Core.arrivals(S, t).filter(function (x) { return x.what === 'card' && x.now && !x.done; }); if (card.length) { level = Math.max(level, 1); bits.push(['now', 'Arrival card to file']); }
     return '<div class="strip ' + ['', 'amber', 'red'][level] + '" role="status"><div class="in row">' + (bits.length ? bits.map(function (b) { return '<button data-go="' + b[0] + '"' + (b[2] ? ' data-to="' + b[2] + '"' : '') + '>' + h(b[1]) + '</button>'; }).join('') : 'Nothing missing') + '</div></div>';
   }
@@ -216,30 +216,33 @@
       }).join('') + '</div></section>';
     }).join('');
   }
-  // ---- The few figures on the home page. Each opens its page. ----
+  // ---- One line for each other page. Each opens its page. ----
   function facts() {
-    var t = today(), out = [], fact = function (go, to, title, big, text, pc, bad) { out.push('<button class="fact" data-go="' + go + '"' + (to ? ' data-to="' + to + '"' : '') + '><h2>' + title + '</h2><span class="big">' + big + '</span><span>' + text + '</span>' + (pc == null ? '' : '<span class="meter' + (bad ? ' bad' : '') + '"><i style="width:' + Math.max(0, Math.min(100, pc)).toFixed(1) + '%"></i></span>') + '</button>'); };
-    var st = shows('fitness') && Core.steps(S, t, Core.iso(t).slice(0, 4));
-    if (st) fact('fitness', 'steps', 'Steps', Math.round(st.average).toLocaleString('en-GB') + ' a day', 'Your average this year. You’re heading for ' + (Math.round(st.heading / 50) * 50).toLocaleString('en-GB') + (st.aim ? ', and your target is ' + st.aim.toLocaleString('en-GB') : '') + '.', st.aim ? st.average / st.aim * 100 : null);
-    if (yesBudget()) {
-      var ms = Core.months(S, t), x = ms[ms.length - 1], plan = Core.dailyBudget(S);
-      if (x && x.there) fact('budget', 'month', 'Spending in ' + month(x.month).replace(' ' + Core.iso(t).slice(0, 4), ''), own(x.perDay) + ' a day', (x.daily ? 'The plan is ' + Math.round(x.daily).toLocaleString('en-GB') + '.' : '') + (x.trial ? ' Trial month, so it doesn’t count.' : x.complete ? '' : ' Some statements are still missing.'), x.daily ? x.perDay / x.daily * 100 : null, x.daily && x.perDay > x.daily);
-      else if (plan) fact('budget', 'month', 'Spending', own(plan) + ' a day', 'That’s the plan. Your first statements will show how it’s going.');
-      var y = Core.taxYear(S, t);
-      if (y) fact('budget', 'tax', h(taxName()) + ' for ' + y.year, y.resident ? 'About ' + own(Math.round(y.tax / 1000) * 1000) : 'Probably none', y.resident ? 'Estimated for the full year. ' + (y.so ? (y.soTax >= 500 ? 'On what you’ve used so far it would be ' + own(Math.round(y.soTax / 1000) * 1000) + '.' : 'Nothing is due yet on the ' + own(y.so) + ' you’ve used so far.') : 'Nothing used yet.') : 'Your plans add up to ' + days(y.days) + ' there. It starts at ' + y.need + '.');
-    }
+    var t = today(), yr = Core.iso(t).slice(0, 4), out = [], fact = function (go, to, title, big, text) { out.push('<button class="fact" data-go="' + go + '"' + (to ? ' data-to="' + to + '"' : '') + '><h2>' + title + '</h2><b>' + big + '</b><span>' + text + '</span></button>'); };
     var me = Core.lead(S), mine = Core.limits(S, t).filter(function (z) { return z.who === me.id && z.state !== 'over'; }).sort(function (a, b) { return a.from - b.from; }), l = mine.filter(function (z) { return z.most; });
     var title = function (z) { return (set('me') ? 'Days in ' : h(me.name) + '’s days in ') + h(land(z.country)); }, range = function (z) { var y = Core.iso(z.from).slice(0, 4); return Core.iso(z.from).slice(4) === '-01-01' && Core.iso(z.to) === y + '-12-31' ? 'in ' + y : 'from ' + span(z.from, z.to); };
-    // Both tiles read the same way: days so far, out of the number that matters.
+    // Both read the same way: days so far, out of the number that matters.
     var main = l.filter(function (z) { return z.days > 0 && !z.weekdays; })[0];
     if (main) {
       var wk = l.filter(function (z) { return z.weekdays && z.country === main.country && z.from === main.from; })[0], none = l.filter(function (z) { return z.days === 0 && z.country === main.country && z.from < main.from; })[0], aim = main.aim !== null, top = aim ? main.aim : main.days;
       fact('trips', 'limits', title(main), main.used + ' of ' + top,
-        (aim ? 'You’re aiming for ' + main.aim + ' at most, and ' + main.days + ' are allowed, ' : 'The most allowed ') + range(main) + '.' + (main.total > main.used ? ' ' + main.total + ' with your plans.' : '') + (main.left < 0 ? ' <b>' + -main.left + ' too many.</b>' : aim && main.aimLeft < 0 ? ' ' + -main.aimLeft + ' over your aim, ' + main.left + ' left before the limit.' : '') + (wk ? ' ' + (wk.left < 0 ? '<b>' + -wk.left + ' weekdays too many.</b>' : 'Up to ' + wk.left + ' of them can be weekdays.') : '') + (none ? ' ' + (none.ok ? 'None' : '<b>None') + ' allowed ' + (none.state === 'now' ? 'until ' : 'from ' + date(none.from) + ' to ') + date(none.to) + '.' + (none.ok ? '' : '</b>') : ''), main.used / Math.max(1, top) * 100, main.left < 0);
+        (aim ? main.days + ' are allowed, ' : 'The most allowed ') + range(main) + '.' + (main.total > main.used ? ' ' + main.total + ' with your plans.' : '') + (main.left < 0 ? ' <b>' + -main.left + ' too many.</b>' : aim && main.aimLeft < 0 ? ' ' + -main.aimLeft + ' over your aim, ' + main.left + ' left before the limit.' : '') + (wk ? ' ' + (wk.left < 0 ? '<b>' + -wk.left + ' weekdays too many.</b>' : 'Up to ' + wk.left + ' of them can be weekdays.') : '') + (none ? ' ' + (none.ok ? 'None' : '<b>None') + ' allowed ' + (none.state === 'now' ? 'until ' : 'from ' + date(none.from) + ' to ') + date(none.to) + '.' + (none.ok ? '' : '</b>') : ''));
     }
     var least = mine.filter(function (z) { return !z.most && !z.weekdays; })[0];
-    if (least) fact('trips', 'limits', title(least), least.used + ' of ' + least.days, 'You need at least ' + least.days + ' ' + range(least) + '. ' + (least.used >= least.days ? 'You’ve done them.' : (least.total > least.used ? 'Your plans make it ' + least.total + (least.ok ? ', so you’re on course.' : '.') : '') + (least.ok ? '' : ' <b>That’s ' + least.left + ' short.</b>')), least.used / Math.max(1, least.days) * 100, !least.ok);
-    return out.length ? '<div class="facts f' + out.length + '">' + out.join('') + '</div>' : '';
+    if (least) fact('trips', 'limits', title(least), least.used + ' of ' + least.days, 'At least ' + least.days + ' ' + range(least) + '. ' + (least.used >= least.days ? 'You’ve done them.' : (least.total > least.used ? 'Your plans make it ' + least.total + (least.ok ? ', so you’re on course.' : '.') : '') + (least.ok ? '' : ' <b>That’s ' + least.left + ' short.</b>')));
+    if (yesBudget()) {
+      var m = monthNow(), F = Core.flow(S, m, t), x = Core.spend(S, m, t), name = MON[+m.slice(5) - 1], plan = Core.dailyBudget(S), note = F.trial ? ' Trial month.' : F.has && !F.complete ? ' Some statements are still missing.' : '';
+      if (F.has) fact('uk', '', label('uk') + ' banks', F.left === null ? p0(F.out) + ' out' : p0(F.left) + ' left', (F.left === null ? 'In ' + name + ', against a plan of ' + p0(F.plan) + '.' : p0(F.pay) + ' in and ' + p0(F.out) + ' out in ' + name + '.') + note);
+      else fact('uk', '', label('uk') + ' banks', p0(F.plan), 'The plan for ' + name + '.');
+      if (F.has && x.perDay) fact('live', '', h(titled(live())), own(x.perDay) + ' a day', 'In ' + name + (x.daily ? ', against ' + n0(x.daily) : '') + '.' + note);
+      else if (plan) fact('live', '', h(titled(live())), own(plan) + ' a day', 'That’s the plan. Statements will show how it’s going.');
+      if (shows('house')) { var H = Core.houseMonth(S, m); if (H.any || H.plan) { var c = H.any ? H.cost : H.plan; fact('house', '', 'House', (c < 0 ? 'Earns you ' : 'Costs you ') + p0(Math.abs(c)), (H.any ? 'In ' : 'Planned for ') + name + (H.any && H.rent ? ', after ' + p0(H.rent) + ' rent' : '') + '.'); } }
+    }
+    if (shows('fitness')) {
+      var st = Core.steps(S, t, yr), w = Core.weeks(S, t), wn = w.list[w.list.length - 1], g = [w.aim.runs ? wn.runs + ' of ' + w.aim.runs + ' runs' : '', w.aim.swims ? wn.swims + ' of ' + w.aim.swims + ' swims' : ''].filter(Boolean).join(' and ');
+      if (st || g) fact('fitness', '', 'Fitness', st ? n0(st.average) + ' steps a day' : g, (st ? 'This year' + (st.aim ? ', against ' + n0(st.aim) : '') + '.' + (g ? ' ' + cap(g) + ' this week.' : '') : 'This week.'));
+    }
+    return out.length ? '<div class="facts">' + out.join('') + '</div>' : '';
   }
   function taxName() { return live() === 'Thailand' ? 'Thai tax' : 'Tax in ' + live(); }
   function asks() {
@@ -272,92 +275,165 @@
     };
     var next = f.filter(function (x) { return Core.num(x.leave) >= t; }).reverse(), past = f.filter(function (x) { return Core.num(x.leave) < t; });
     return '<section><div class="row" style="justify-content:space-between"><h2>Flights and moves</h2><button class="main" data-edit="new">Add a flight</button></div>' + (edit.Flights ? flightForm() : errors('Flights')) + '</section>' +
-      '<section><h3>Coming up</h3><div class="list">' + (next.map(row).join('') || '<p class="soft">Nothing booked.</p>') + '</div></section>' + limitList() + (past.length ? '<section><h3>Done</h3><div class="list">' + past.map(row).join('') + '</div></section>' : '');
+      '<section><h3>Coming up</h3><div class="list">' + (next.map(row).join('') || '<p class="soft">Nothing booked.</p>') + '</div></section>' + limitList() + workedPart() + (past.length ? '<section id="done"><h2>Done</h2>' + tb(['Date', 'From and to', '>Who', '>Flight', ''], past.map(function (x) { return { cls: 'tap', at: 'data-row="Flights" data-id="' + h(x.id) + '"', c: [day3(x.leave), '<button class="nm" data-edit="' + h(x.id) + '">' + h(cap(land(x.from))) + ' to ' + h(land(x.to)) + '</button><small>' + h(cap(who(Core.people(x)))) + (x.flight ? ', ' + h(x.flight) : '') + '</small>', h(cap(who(Core.people(x)))), h(x.flight), tg(x.status, x.status === 'Missed it' ? 'r' : '')] }; })) + '</section>' : '');
+  }
+  function workedPart() {
+    if (!yesBudget() || !Core.same(set('home'), 'United Kingdom')) return '';
+    var y = homeAt(), W = Core.worked(S, y), most = Number(set('workMost')), l = Core.newestFirst(Core.within(S['Days Worked'], y)), open = edit['Days Worked'];
+    return '<section id="worked"><div class="row" style="justify-content:space-between"><h2>Days worked in ' + h(land(set('home'))) + '</h2><button data-open="Days Worked" data-id="new">Add a day</button></div><div><b>' + W + (most ? ' of ' + most : '') + '</b>' + (most ? ', ' + (W > most ? '<b>' + (W - most) + ' over your limit</b>' : most - W + ' left') : '') + ' in tax year ' + h(y.name) + '. <span class="soft">Any day with more than 3 hours of work counts.</span></div>' + (most ? '<div class="meter' + (W > most ? ' bad' : '') + '"><i style="width:' + Math.min(100, W / most * 100) + '%"></i></div>' : '') + (open && open.isNew ? rowForm('Days Worked', open) : open ? '' : errors('Days Worked')) +
+      (l.length ? tb(['Date', 'Note'], l.map(function (r) { return open && !open.isNew && open.id === r.id ? '<tr><td colspan="2" class="formcell">' + rowForm('Days Worked', open) + '</td></tr>' : { cls: 'tap', at: 'data-row="Days Worked" data-id="' + h(r.id) + '"', c: ['<button class="nm" data-open="Days Worked" data-id="' + h(r.id) + '">' + dm(r.date) + '</button>', h(r.note)] }; })) : '') + '</section>';
   }
   function flightForm() {
     var x = edit.Flights;
     return '<form class="item" data-form="flight" novalidate><h3>' + (x.isNew ? 'Add a flight, or a move by land' : 'Change this flight') + '</h3>' + errors('Flights') + '<div class="fields">' + Core.TABLES.Flights.cols.filter(function (c) { return c.type !== 'id'; }).map(function (c) { return field(c, x[c.key], 'f-' + c.key); }).join('') + '</div><div class="row"><button class="main"' + '>Save</button><button type="button" data-cancel="Flights">Cancel</button>' + (x.isNew ? '' : '<button type="button" class="plain" data-drop="' + h(x.id) + '">' + (edit.sure ? 'Tap again to delete it' : 'Delete') + '</button>') + '</div></form>';
   }
 
-  // ---- Budget ----
+  // ---- Money pages: the UK, the country you live in, and the house. All three show the same month. ----
   function firstMonth() { return S.Spending.reduce(function (m, x) { var y = String(x.date).slice(0, 7); return y < m ? y : m; }, set('statementsFrom')); }
   function monthNow() {
     if (shown) return shown;
     var now = Core.iso(today()).slice(0, 7), last = S.Spending.reduce(function (m, x) { var y = String(x.date).slice(0, 7); return y > m && y <= now ? y : m; }, '');
     return last || (now < set('statementsFrom') ? set('statementsFrom') : now);
   }
-  function diff(a, b, known) { if (!known) return '<span class="soft">Not known yet</span>'; var cur = set('homeMoney'), d = a - b; return Math.abs(d) < 0.5 ? 'On plan' : money(Math.abs(d), cur) + (d < 0 ? ' under' : ' over'); }
-  function budget() {
-    var m = monthNow(), has = Core.hasSpending(S, m);
-    return regularAsks() + '<section id="month"><div class="row" style="justify-content:space-between"><h2>' + month(m) + (has ? '' : ' plan') + '</h2><div class="row"><button data-month="-1"' + (m <= firstMonth() ? ' disabled' : '') + '>Earlier</button><button data-month="1">Later</button></div></div>' + (has ? compare(m) : planFor(m)) + '</section>' + monthList(m) + taxes(m) +
-      (has ? oneOffs(m) : '') + cashList(m) + (has ? payments(m) : '<section><div><button data-open="Spending" data-id="new">Add a payment</button></div>' + (edit.Spending ? rowForm('Spending', edit.Spending) : errors('Spending')) + '</section>') + statementList();
+  function p2(v) { return price(Math.round(v * 100) / 100, set('homeMoney')); }
+  function p0(v) { return money(v, set('homeMoney')); }
+  function n0(v) { return Math.round(v).toLocaleString('en-GB'); }
+  function dm(d) { var p = String(d).split('-').map(Number); return p[2] + '\u00a0' + MON[p[1] - 1].slice(0, 3); }
+  function accName(id) { var a = S.Accounts.filter(function (x) { return x.id === id; })[0]; return a ? a.name : ''; }
+  function titled(c) { return land(c).replace(/^the /, ''); }
+  // A tight table. '#' is a figure, '>' only shows on a wide screen. A row is a list of cells, or a whole row already made.
+  function tb(cols, rows, foot, cls) {
+    var k = cols.map(function (c) { return (c.indexOf('#') >= 0 ? 'n' : '') + (c.indexOf('>') >= 0 ? ' wide' : ''); }), cell = function (tag, x, i) { return '<' + (i || tag === 'td' && !i ? 'td' : 'th scope="row"') + (k[i] ? ' class="' + k[i].trim() + '"' : '') + '>' + x + '</' + (i ? 'td' : 'th') + '>'; };
+    var line_ = function (r) { return typeof r === 'string' ? r : '<tr' + (r.cls ? ' class="' + r.cls + '"' : '') + (r.at ? ' ' + r.at : '') + '>' + (r.c || r).map(function (x, i) { return cell('th', x, i); }).join('') + '</tr>'; };
+    return '<table class="x' + (cls ? ' ' + cls : '') + '"><thead><tr>' + cols.map(function (c, i) { return '<th scope="col"' + (k[i] ? ' class="' + k[i].trim() + '"' : '') + '>' + c.replace(/[#>]/g, '') + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(line_).join('') + '</tbody>' + (foot ? '<tfoot>' + [].concat(foot[0] && foot[0].c || Array.isArray(foot[0]) ? foot : [foot]).map(line_).join('') + '</tfoot>' : '') + '</table>';
   }
-  function planFor(m) {
-    var p = Core.plan(S, m), cur = set('homeMoney'), part = function (w) {
-      var list = p.rows.filter(function (x) { return x.where === w; });
-      return '<div class="scroll"><table><thead><tr><th scope="col">' + h(where(w)) + '</th><th scope="col">Plan</th></tr></thead><tbody>' + list.map(function (x) { return '<tr><th scope="row">' + h(x.name) + (x.starts ? ' <span class="soft">from ' + date(Core.num(x.starts)) + '</span>' : '') + '</th><td>' + money(x.home, cur) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><th scope="row">Total</th><td>' + money(w === 'Inside' ? p.inside : p.outside, cur) + '</td></tr></tfoot></table></div>';
-    };
-    return '<div class="row" style="align-items:baseline"><span class="big">' + money(p.total, cur) + '</span><span>' + own(p.inside * Number(set('rate'))) + ' of it inside ' + h(set('live')) + '</span></div><div class="two">' + part('Inside') + part('Outside') + '</div><p class="soft">Nothing has been added for this month yet, so this is only the plan.</p>';
+  function tg(t, k) { return ' <span class="tg' + (k ? ' ' + k : '') + '">' + h(t) + '</span>'; }
+  function gap(a, b) { var d = a - b; return Math.abs(d) < 0.5 ? '–' : '<span' + (d > 0 ? ' class="over"' : '') + '>' + (d > 0 ? '+' : '−') + p0(Math.abs(d)) + '</span>'; }
+  function monthPick() {
+    var m = monthNow(), a = firstMonth(), now = Core.iso(today()).slice(0, 7), b = now > set('statementsFrom') ? now : set('statementsFrom'), l = [], x = a; if (m > b) b = m; if (m < a) x = m;
+    for (; x <= b; x = Core.nextMonth(x)) l.unshift(x);
+    return '<div class="mo"><button data-month="-1"' + (m <= a ? ' disabled' : '') + '>‹ Earlier</button><select id="mpick" aria-label="Month">' + l.map(function (y) { return '<option value="' + y + '"' + (y === m ? ' selected' : '') + '>' + month(y) + '</option>'; }).join('') + '</select><button data-month="1">Later ›</button></div>';
   }
-  function compare(m) {
-    var x = Core.spend(S, m, today()), cur = set('homeMoney'), top = Math.max.apply(null, x.groups.map(function (g) { return g.own; }).concat(1)), y = Core.yearSoFar(S, m, today());
-    var name = { 'Day to day': 'Day to day', 'Rent and bills': 'Rent and bills in ' + set('live'), outside: 'Outside ' + set('live') };
-    var tags = (x.trial ? '<span class="tag">Trial month, doesn’t count</span>' : '') + (x.missing.length ? '<span class="tag amber">Not complete: no ' + h(x.missing.join(' or ')) + ' statement</span>' : '');
-    return (tags ? '<div class="row" style="gap:8px">' + tags + '</div>' : '') + '<div class="two"><div style="display:grid;gap:18px"><div><div class="big">' + own(x.perDay) + ' a day</div><div>' + (x.daily ? 'The plan is ' + own(x.daily) + '. ' : '') + 'That’s ' + own(x.day) + ' over the ' + days(x.there) + ' somebody was in ' + h(set('live')) + '.</div></div><div class="bars">' +
-      x.groups.map(function (g) { return '<div><span>' + h(g.name) + '</span><div class="meter"><i style="width:' + Math.max(0, g.own / top * 100).toFixed(1) + '%"></i></div><b>' + Math.round(g.own).toLocaleString('en-GB') + '</b></div>'; }).join('') + '</div>' + (x.groups.some(function (g) { return g.name === 'Cash'; }) ? '<p class="soft">Cash is spread over the days it lasted. What it bought isn’t known.</p>' : '') + '</div>' +
-      '<div><div class="scroll"><table class="nums"><thead><tr><th scope="col">Without one-offs</th><th scope="col">Plan</th><th scope="col">Spent</th><th scope="col">Difference</th></tr></thead><tbody>' + x.lines.map(function (l) { return '<tr><th scope="row">' + h(name[l.name]) + '</th><td>' + money(l.plan, cur) + '</td><td>' + money(l.actual, cur) + '</td><td>' + diff(l.actual, l.plan, l.known) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><th scope="row">Total</th><td>' + money(x.plan, cur) + '</td><td>' + money(x.actual, cur) + '</td><td>' + diff(x.actual, x.plan, x.complete) + '</td></tr>' +
-      (y.months > 1 ? '<tr><th scope="row">' + m.slice(0, 4) + ' so far</th><td>' + money(y.plan, cur) + '</td><td>' + money(y.actual, cur) + '</td><td>' + diff(y.actual, y.plan, y.complete) + '</td></tr>' : '') + '</tfoot></table></div>' +
-      (x.ahead.length ? '<p style="margin-top:12px">Paid ahead, not in this month: ' + own(x.ahead.reduce(function (t, r) { return t + Core.ownMoney(S, r); }, 0)) + '.</p>' : '') + (x.ask.length ? '<p style="margin-top:12px"><b>' + (x.ask.length === 1 ? '1 payment is' : x.ask.length + ' payments are') + ' waiting for you below,</b> and not counted yet.</p>' : '') + '</div></div>';
+  function moneyHead(title, sums, notes) {
+    return '<div class="ttl"><h1>' + h(title) + ' in ' + MON[+monthNow().slice(5) - 1] + '</h1>' + monthPick() + '</div>' + (notes ? '<div class="notes">' + notes + '</div>' : '') + '<div class="sums">' + sums.map(function (x) { return '<div><span>' + x[0] + '</span><b>' + x[1] + '</b>' + (x[2] ? '<span>' + x[2] + '</span>' : '') + '</div>'; }).join('') + '</div>';
   }
-  function oneOffs(m) {
-    var x = Core.spend(S, m, today()), list = x.ask.concat(x.oneOff), tot = x.oneOff.reduce(function (t, r) { return t + Core.ownMoney(S, r); }, 0), y = Core.yearSoFar(S, m, today()), cap = Number(set('setup'));
-    if (!list.length) return '';
-    return '<section><h2>One-offs</h2><div class="row" style="align-items:baseline"><span class="big">' + own(tot) + '</span><span>in ' + month(m) + (cap && y.months ? ', and ' + own(y.oneOff) + ' this year out of a set-up budget of ' + own(cap) : '') + '</span></div><div class="list">' + list.map(function (r) {
-      var is = function (k) { return r.kind === k; }, b = function (k, t) { return '<button data-kind="' + k + '" data-id="' + h(r.id) + '" aria-pressed="' + is(k) + '"' + (is(k) ? ' class="main"' : '') + '>' + t + '</button>'; };
-      return '<div><div><h3>' + h(r.name) + '</h3><div>' + amount(r) + ', ' + date(Core.num(r.date)) + '</div>' + (is('Ask me') ? '<div class="soft">Which is it?</div>' : '') + '</div><div class="row" style="gap:8px">' + b('One-off', 'One-off') + b('Everyday', 'Everyday') + '</div></div>';
-    }).join('') + '</div></section>';
+  function state(x, has) { return !has ? 'Nothing is in for this month yet, so this is the plan.' : [x.trial ? 'Trial month, so it doesn’t count.' : '', x.missing.length ? 'Not complete: no ' + h(x.missing.join(' or ')) + ' statement yet.' : ''].filter(Boolean).join(' '); }
+  // One line for each payment. Tapping it opens it.
+  function txTable(m, side) {
+    var home = side === 'uk', all_ = Core.moves(S, m).filter(function (r) { return home ? !r.local : r.inside || r.kind === 'Top-up'; }), pick = filt[side] || '', test = home ? function (r) { return r.inside || r.kind === 'Top-up'; } : function (r) { return r.sent; };
+    var l = all_.filter(function (r) { return !pick || test(r) === (pick === 'a'); }), names_ = home ? ['All', titled(live()), 'Not ' + titled(live())] : ['All', 'Remitted', 'Not remitted'], both = all_.some(test) && all_.some(function (r) { return !test(r); });
+    var open = edit.Spending || edit.Cash, t = edit.Spending ? 'Spending' : 'Cash', isNew = open && open.isNew;
+    var rows = l.map(function (r) {
+      if (open && !isNew && t === r.table && open.id === r.id) return '<tr><td colspan="5" class="formcell">' + rowForm(t, open) + '</td></tr>';
+      var g = home ? (r.part === 'House' ? 'House' : r.inside || r.kind === 'Top-up' ? titled(live()) : r.kind === 'Everyday' ? 'Everyday in ' + land(set('home')) : r.group) : r.group, out = r.kind === 'Leave out', reg = r.table === 'Spending' && r.kind === 'Regular' ? S['Regular Payments'].filter(function (q) { return q.account === r.account && Core.plain(q.name) === Core.plain(r.name) && (q.how === 'Direct Debit' || q.how === 'Standing order'); })[0] : null;
+      var tag = out ? tg(home ? 'Not counted' : 'Not remitted') : r.kind === 'One-off' || r.kind === 'Paid ahead' || r.kind === 'Ask me' || r.kind === 'Top-up' ? tg(r.kind === 'Ask me' ? 'Which is it?' : r.kind, 'o') : !home && !r.sent ? tg('Not remitted') : reg ? tg(reg.how) : '';
+      return { cls: 'tap' + (out ? ' off' : ''), at: 'data-row="' + r.table + '" data-id="' + h(r.id) + '"', c: [dm(r.date), '<button class="nm" data-open="' + r.table + '" data-id="' + h(r.id) + '">' + h(r.name) + '</button>' + (r.fee && !home ? ' <i>with ' + n0(r.fee) + ' fee</i>' : '') + tag + (home && r.inside ? ' <i>' + own(r.own) + '</i>' : '') + '<small>' + h([g, accName(r.account)].filter(Boolean).join(', ')) + '</small>', h(g), h(accName(r.account)), home ? p2(r.home) : r.own.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })] };
+    });
+    var counted = l.filter(function (r) { return r.kind !== 'Leave out' && r.kind !== 'Ask me'; }), tot = Core.sum(counted, function (r) { return home ? r.home : r.sent ? r.own : 0; });
+    return '<section id="tx"><div class="row" style="justify-content:space-between"><h2>Every ' + (home ? '' : (live() === 'Thailand' ? 'Thai ' : '')) + 'transaction</h2>' + (both ? '<div class="pick">' + names_.map(function (x, i) { var v = ['', 'a', 'b'][i]; return '<button data-filt="' + v + '" data-side="' + side + '" aria-pressed="' + (pick === v) + '">' + h(x) + '</button>'; }).join('') + '</div>' : '') + '<div class="row" style="gap:8px">' + (home ? '' : '<button data-open="Cash" data-id="new">Add a withdrawal</button>') + '<button data-open="Spending" data-id="new">Add a payment</button></div></div>' + (isNew ? rowForm(t, open) : open ? '' : errors('Spending') + errors('Cash')) +
+      (l.length || open ? tb(['Date', 'What', '>Group', '>Account', home ? '#Amount' : '#' + (set('liveMoney') === 'THB' ? 'Baht' : h(set('liveMoney')))], rows, ['', home ? 'Total' : 'Remitted', '', '', home ? p2(tot) : tot.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })], 'tx') : '<p class="soft">Nothing for this month yet.</p>') + '</section>';
+  }
+  function toSort(m, inside) {
+    var l = S.Spending.filter(function (r) { return r.kind === 'Ask me' && (r.where === 'Inside') === inside; }); if (!l.length) return '';
+    return '<section><h2>Which is it?</h2><div class="list">' + l.map(function (r) { return '<div><div><h3>' + h(r.name) + '</h3><div>' + amount(r) + ', ' + date(Core.num(r.date)) + '</div></div><div class="row" style="gap:8px"><button data-kind="One-off" data-id="' + h(r.id) + '">One-off</button><button data-kind="Everyday" data-id="' + h(r.id) + '">Everyday</button></div></div>'; }).join('') + '</div></section>';
   }
   function amount(r) { return h(price(r.amount, r.currency)); }
-  function payments(m) {
-    var list = S.Spending.filter(function (r) { return String(r.date).slice(0, 7) === m; }).sort(function (a, b) { return a.date < b.date ? 1 : -1; }), open = edit.Spending, cut = all || open ? list : list.slice(0, 8);
-    return '<section><div class="row" style="justify-content:space-between"><h2>Every payment</h2><button data-open="Spending" data-id="new">Add a payment</button></div>' + (open && open.isNew ? rowForm('Spending', open) : open ? '' : errors('Spending')) + '<div class="list">' + cut.map(function (r) {
-      return open && !open.isNew && open.id === r.id ? rowForm('Spending', open) : '<div><div><h3>' + h(r.name) + '</h3><div class="soft">' + date(Core.num(r.date)) + ', ' + h(r.group) + (r.kind === 'Everyday' ? '' : ', ' + h(r.kind.toLowerCase())) + (r.where === 'Outside' ? ', outside ' + h(set('live')) : '') + '</div></div><div class="row"><b>' + amount(r) + '</b><button data-open="Spending" data-id="' + h(r.id) + '">Change</button></div></div>';
-    }).join('') + '</div>' + (cut.length < list.length || all ? '<div><button data-all="1">' + (all ? 'Show fewer' : 'Show all ' + list.length) + '</button></div>' : '') + '</section>';
-  }
   function regularAsks() {
     var l = Core.newRegular(S), bad = S['Regular Payments'].filter(function (r) { return r.status === 'Not mine'; });
-    var acc = function (id) { var a = S.Accounts.filter(function (x) { return x.id === id; })[0]; return a ? ' from ' + h(a.name) : ''; };
+    var acc = function (id) { var a = accName(id); return a ? ' from ' + h(a) : ''; };
     return (l.length || bad.length || errs['Regular Payments'] ? '<section>' + errors('Regular Payments') + l.map(function (x, i) {
       return '<div class="ask" style="background:var(--pale)"><h2>Is this new regular payment yours?</h2><div><b>' + h(x.name) + ', ' + amount(x) + ' a ' + (x.per || 'Month').toLowerCase() + '</b>' + acc(x.account) + (x.seen ? ', first seen ' + date(Core.num(x.seen)) : '') + '.</div><div class="row"><button class="main" data-reg="Yes" data-n="' + i + '">Yes, it’s mine</button><button data-reg="Not mine" data-n="' + i + '">I don’t recognise it</button><button class="plain" data-reg="Not regular" data-n="' + i + '">It isn’t regular</button></div></div>';
     }).join('') + bad.map(function (r) { return '<div class="err"><p><b>' + h(r.name) + ', ' + amount(r) + ':</b> you didn’t recognise this. Check it with the bank' + acc(r.account).replace(' from ', ', ') + '. Only you can stop it, in the bank’s app.</p><p><button data-regid="' + h(r.id) + '">It’s sorted</button></p></div>'; }).join('') + '</section>' : '');
   }
-  // One bar a month against the plan. Tapping one shows it above.
-  function monthList(m) {
-    var l = Core.months(S, today()); if (l.length < 2 && !(l.length && l[0].month !== m)) return '';
-    var plan = Core.dailyBudget(S), topv = Math.max.apply(null, l.map(function (x) { return x.perDay; }).concat(plan * 1.2, 1));
-    return '<section><div><h2>Month by month</h2><p class="soft">A day, without one-offs or rent.' + (plan ? ' The yellow line is the plan, ' + own(plan) + '.' : '') + ' Tap a month to see it.</p></div><div class="months12">' + l.map(function (x) { return '<button data-show="' + x.month + '"' + (x.month === m ? ' aria-current="true"' : '') + '><span>' + MON[+x.month.slice(5) - 1].slice(0, 3) + ' ' + x.month.slice(2, 4) + '</span><span class="t"><i style="width:' + (x.perDay / topv * 100).toFixed(1) + '%"></i>' + (plan ? '<u style="left:' + (plan / topv * 100).toFixed(1) + '%"></u>' : '') + '</span><b>' + Math.round(x.perDay).toLocaleString('en-GB') + '</b></button>'; }).join('') + '</div></section>';
-  }
-  function taxes(m) {
-    var y = Core.taxYear(S, today()), sy = m.slice(0, 4), used = Core.broughtIn(S, sy), other = function () { return used ? '<p class="soft">In ' + sy + ' the payments and cash listed here add up to ' + own(used) + ' used in ' + h(live()) + '.</p>' : ''; };
-    if (!y) return used ? '<section id="tax"><h2>Money used in ' + h(live()) + ' in ' + sy + '</h2><div class="big">' + own(used) + '</div><p class="soft">Everything paid there, including one-offs and rent, plus cash on the day it was taken out.</p></section>' : '';
-    var row = function (a, b, minus) { return '<tr><th scope="row">' + a + '</th><td>' + (minus ? '−' : '') + own(b) + '</td></tr>'; };
-    return '<section id="tax"><h2>' + h(taxName()) + ' for ' + y.year + '</h2><div class="row" style="align-items:baseline"><span class="big">' + (y.resident ? 'About ' + own(Math.round(y.tax / 1000) * 1000) : 'Probably none') + '</span><span>' + (y.resident ? 'Estimated for the full year' : 'Your plans add up to ' + days(y.days) + ' there, and it starts at ' + y.need + '. This is what it would be otherwise: ' + own(Math.round(y.tax / 1000) * 1000) + '.') + '</span></div><div class="two"><table><tbody>' + row('Used in ' + h(live()) + ' so far', y.so) + row('Still expected this year', y.rest) + row('Set amount for work costs', y.work, true) + row('Personal allowance', y.self, true) + (y.spouse ? row('Allowance for a husband or wife', y.spouse, true) : '') + '</tbody><tfoot>' + row('Taxed', y.taxed) + row('Tax', y.tax) + '</tfoot></table><div style="display:grid;gap:12px"><p>' + (y.real ? 'The rest of the year is worked out from what you really spend, ' + own(y.daily) + ' a day over ' + y.full + ' full months, plus the rent in your budget.' : 'The rest of the year comes from your budget, ' + own(y.daily) + ' a day plus rent. ' + (y.full ? y.full + ' of the 3 full months it needs are in. After that it uses what you really spend.' : 'After three full months of statements it uses what you really spend.')) + '</p><p class="soft">Every payment and withdrawal in ' + h(live()) + ' counts, on the day it was made. This is before any credit for UK tax you’ve paid. Rates checked on ' + date(Core.num(y.checked)) + '. It’s an estimate, not tax advice.</p>'.replace('UK tax', h(set('home') === 'United Kingdom' ? 'UK tax' : 'tax in ' + set('home'))) + (sy !== y.year ? other() : '') + '</div></div></section>';
-  }
-  function statementList() {
-    var st = Core.statements(S, today()), first = set('statementsFrom'), last = st.reduce(function (m, x) { return x.month > m ? x.month : m; }, ''), tag = { in: ['ok', 'In'], waiting: ['', 'Not due yet'], missing: ['amber', 'Missing'], late: ['red', 'Late'] };
-    var few = st.filter(function (x) { return x.state !== 'in' || x.month === last; }), cut = wide.Statements ? st : few, gone = st.length - few.length;
-    return '<section><div class="row" style="justify-content:space-between"><h2>Statements</h2>' + (gone ? '<button data-wide="Statements" aria-expanded="' + !!wide.Statements + '">' + (wide.Statements ? 'Show fewer' : 'Show all ' + st.length) + '</button>' : '') + '</div>' + errors('Statements') + '<div class="list">' + (cut.slice().sort(function (a, b) { return a.month < b.month ? 1 : a.month > b.month ? -1 : 0; }).map(function (x) { return '<div><div><h3>' + h(x.name) + '</h3><div>' + month(x.month) + '</div></div><div class="row"><span class="tag ' + tag[x.state][0] + '">' + tag[x.state][1] + (x.state === 'waiting' ? ', ' + date(x.due) : '') + '</span><button data-got="' + h(x.account) + '" data-m="' + x.month + '">' + (x.state === 'in' ? 'Undo' : 'I’ve added it') + '</button></div></div>'; }).join('') || '<p class="soft">The first ones that count are for ' + month(first) + '. They’ll be listed here when that month ends.</p>') + '</div>' + (gone && !wide.Statements ? '<p class="soft">The other ' + (gone === 1 ? 'one is' : gone + ' are') + ' in.</p>' : '') + '</section>';
+  function monthRows(f) {
+    var ms = Core.months(S, today(), 24).map(function (x) { return x.month; }).reverse(), m = monthNow();
+    return ms.map(function (k) { var c = f(k); return { cls: k === m ? 'cur' : '', c: ['<button class="cell" data-show="' + k + '"' + (k === m ? ' aria-current="true"' : '') + '>' + MON[+k.slice(5) - 1].slice(0, 3) + ' ' + k.slice(0, 4) + '</button>' + (k < set('statementsFrom') ? tg('Trial') : '')].concat(c) }; });
   }
 
+  // ---- The UK, or whichever country is home ----
+  function ukHead() {
+    var x = Core.flow(S, monthNow(), today()), one = x.oneOff + x.ahead;
+    return moneyHead((land(set('home')) === 'the UK' ? 'UK' : titled(set('home'))) + ' banks', x.has ? [['Pay in', x.pay === null ? '–' : p0(x.pay), x.pay === null ? 'No payslip for this month' : ''], ['Normal month’s costs', p0(x.spent), 'Plan ' + p0(x.plan)], [x.ahead ? 'One-offs and paid ahead' : 'One-offs', p0(one)], ['Left over', x.left === null ? '–' : p0(x.left)]] : [['Planned costs', p0(x.plan)]], state(x, x.has));
+  }
+  function ukPage() {
+    var m = monthNow(), t = today(), x = Core.flow(S, m, t), cur = set('homeMoney');
+    var nm = function (g) { return g === live() ? titled(live()) : g === 'Everyday' ? 'Everyday in ' + land(set('home')) : g; }, link = function (g) { return g === live() ? '<button class="cell" data-go="live">' + h(nm(g)) + '</button>' : g === 'House' && shows('house') ? '<button class="cell" data-go="house">House</button>' : h(nm(g)); };
+    var rows = x.groups.map(function (g) { return [link(g.name), g.plan ? p0(g.plan) : '–', x.has ? p0(g.spent) : '–', x.has ? gap(g.spent, g.plan) : '–']; });
+    if (x.oneOff) rows.push(['One-offs', '–', p0(x.oneOff), '–']); if (x.ahead) rows.push(['Paid ahead', '–', p0(x.ahead), '–']);
+    var where_ = '<section id="month"><h2>Where it went</h2>' + tb(['Group', '#Plan', '#Spent', '#Difference'], rows, ['Everything out', p0(x.plan), x.has ? p0(x.out) : '–', '']) + '</section>';
+    var mm = monthRows(function (k) { var f = Core.flow(S, k, t); return [f.pay === null ? '–' : p0(f.pay), p0(f.out), f.left === null ? '–' : p0(f.left)]; });
+    return regularAsks() + toSort(m, false) + '<div class="pair">' + where_ + taxPart() + '</div>' + (mm.length ? '<section><h2>Month by month</h2>' + tb(['Month', '#Pay in', '#Out', '#Left over'], mm) + '</section>' : '') + payPart() + debitPart(m, ['Direct Debit', 'Standing order'], 'Direct Debits and standing orders', 'dd') + debitPart(m, ['Card'], 'Subscriptions on a card', 'cards') + txTable(m, 'uk') + statementList();
+  }
+  function debitPart(m, hows, title, id) {
+    var d = Core.debits(S, m, hows); if (!d.list.length) return '';
+    return '<section id="' + id + '"><h2>' + title + '</h2>' + tb(['Date', 'What'].concat(hows.length > 1 ? ['>Type'] : [], ['>Account', '>What happens next', '#Amount']), d.list.map(function (x) {
+      var r = x.reg, tag = x.missing ? tg('Not seen this month', 'o') : x.changed ? tg('Was ' + price(r.amount, r.currency), 'o') : x.later ? tg('Starts in ' + MON[+r.starts.slice(5, 7) - 1]) : '', small = [r.how === 'Standing order' ? r.how : '', accName(r.account), r.next && !/^stays$/i.test(r.next) ? r.next.charAt(0).toLowerCase() + r.next.slice(1) : ''].filter(Boolean).join(', ');
+      return { cls: x.later || x.missing ? 'off' : '', c: [x.row ? dm(x.date) : x.later ? MON[+r.starts.slice(5, 7) - 1].slice(0, 3) : '–', h(r.name) + tag + '<small>' + h(small) + '</small>'].concat(hows.length > 1 ? [h(r.how)] : [], [h(accName(r.account)), h(r.next || ''), x.missing ? '–' : h(price(x.amount, r.currency))]) };
+    }), ['', 'Total this month'].concat(hows.length > 1 ? [''] : [], ['', '', p2(d.total)])) + '</section>';
+  }
+  function payPart() {
+    var y = homeAt(), P = Core.payslips(S, y, today()), open = edit['Pay and Interest'], other = Core.newestFirst(Core.within(S['Pay and Interest'], y).filter(function (r) { return r.kind !== 'Pay'; })), num_ = function (r, k) { return Number(r[k]) ? cents(r[k]) : '–'; }, cols = 9;
+    var cents = function (v) { return '<span class="wide">' + p2(Number(v)) + '</span><span class="slim">' + p0(Number(v)) + '</span>'; };
+    var form = function () { return '<tr><td colspan="' + cols + '" class="formcell">' + rowForm('Pay and Interest', open) + '</td></tr>'; };
+    var row = function (r, label_, off) { if (open && !open.isNew && open.id === r.id) return form(); return { cls: 'tap' + (off ? ' off' : ''), at: 'data-row="Pay and Interest" data-id="' + h(r.id) + '"', c: ['<button class="nm" data-open="Pay and Interest" data-id="' + h(r.id) + '">' + h(label_) + '</button>' + (r.note ? '<small class="all">' + h(r.note) + '</small>' : ''), num_(r, 'basic'), num_(r, 'extra'), num_(r, 'allow'), num_(r, 'amount'), num_(r, 'tax'), num_(r, 'ni'), num_(r, 'nest'), num_(r, 'net')] }; };
+    var body = P ? P.list.map(function (x) { return x.row ? row(x.row, MON[+x.month.slice(5) - 1]) : { cls: 'off', c: [MON[+x.month.slice(5) - 1] + tg('Missing', 'o'), '', '', '', '', '', '', '', ''] }; }).concat(P.together.map(function (r) { return row(r, 'Those ' + r.many + ' together', true); })) : [];
+    return '<section id="pay"><div class="row" style="justify-content:space-between"><h2>Payslips, ' + span(y.from, y.to) + '</h2><div class="row" style="gap:8px"><button data-tax="' + (y.year - 1) + '">Earlier</button><button data-tax="' + (y.year + 1) + '">Later</button><button data-open="Pay and Interest" data-id="new">Add one</button></div></div>' + (open && open.isNew ? rowForm('Pay and Interest', open) : open ? '' : errors('Pay and Interest')) +
+      (P ? tb(['Month', '>#Basic', '>#Extra days', '>#Allowances', '#Taxable', '#Tax', '>#NI', '>#Pension', '#Take home'], body, ['Year so far', '', '', '', cents(P.amount), cents(P.tax), P.ni ? cents(P.ni) : '–', '', ''], 'pay') : '<p class="soft">No payslips for this tax year yet.</p>') + (other.length ? '<h3>Savings and other income</h3>' + tb(['Date', 'What', '#Amount', '#Tax taken'], other.map(function (r) { return open && !open.isNew && open.id === r.id ? form() : { cls: 'tap', at: 'data-row="Pay and Interest" data-id="' + h(r.id) + '"', c: [dm(r.date), '<button class="nm" data-open="Pay and Interest" data-id="' + h(r.id) + '">' + h(r.kind) + '</button>' + (r.note ? '<small class="all">' + h(r.note) + '</small>' : ''), p2(Number(r.amount)), p2(Number(r.tax) || 0)] }; })) : '') + '</section>';
+  }
+  function taxPart() {
+    var y = homeAt(), T = Core.homeTax(S, y), uk = Core.same(set('home'), 'United Kingdom');
+    return '<div class="stack"><section id="hometax"><h2>Tax already taken, ' + h(y.name) + '</h2>' + (T.kinds.length ? tb(['Before tax', '#Amount', '#Tax taken'], T.kinds.map(function (k) { return [h(k.name), p2(k.amount), p2(k.tax)]; }), ['Total', p2(T.amount), p2(T.tax)]) : '<p class="soft">Nothing recorded for this tax year yet.</p>') + '<div class="row"><button class="main" data-go="pack" data-to="uk">' + (uk ? 'UK' : h(titled(set('home')))) + ' tax pack</button></div></section>' + dates(['Tax', 'Other'], 'Dates to remember', 'Tax') + '</div>';
+  }
+
+  // ---- The country you live in ----
+  function liveHead() {
+    var m = monthNow(), x = Core.spend(S, m, today()), has = Core.hasSpending(S, m) || Core.cash(S, today()).month(m) > 0, rent = x.lines[1], rate = Number(set('rate')) || 1, one = x.oneOff.filter(function (r) { return r.where === 'Inside'; }).reduce(function (t, r) { return t + Core.ownMoney(S, r); }, 0), p = Core.plan(S, m), cap_ = Number(set('setup')), y = Core.yearSoFar(S, m, today());
+    if (!has) return moneyHead(titled(live()), [['Day to day', n0(Core.dailyBudget(S)) + ' a day', 'The plan'], ['All of it', n0(p.inside * rate), 'Planned for the month']], state(x, false));
+    return moneyHead(titled(live()), [['Day to day', n0(x.perDay) + ' a day', x.daily ? 'Plan ' + n0(x.daily) : ''], ['Day to day, all month', n0(x.day), x.daily ? 'Plan ' + n0(x.daily * x.there) : ''], ['Rent and bills', n0(rent.actual * rate), rent.plan ? 'Plan ' + n0(rent.plan * rate) : 'Not in the plan'], ['One-offs', n0(one), cap_ && y.months ? n0(y.oneOff) + ' this year, out of ' + n0(cap_) : '']], [days(x.there) + ' there, all in ' + (set('liveMoney') === 'THB' ? 'baht' : h(set('liveMoney'))) + '.', state(x, true)].join(' '));
+  }
+  function livePage() {
+    var m = monthNow(), t = today(), x = Core.spend(S, m, t), yr = m.slice(0, 4);
+    var g = x.groups.map(function (r) { return [h(r.name === 'Cash' ? 'Cash, for the days used' : r.name), n0(r.own), x.there ? n0(r.own / x.there) : '–']; });
+    var by = [], k_ = yr + '-01', i; for (i = 0; i < 12; i++, k_ = Core.nextMonth(k_)) if (Core.broughtIn(S, k_)) by.unshift(k_); var rem = Core.broughtIn(S, yr);
+    var mm = monthRows(function (k) { var f = Core.spend(S, k, t), r = f.lines[1].actual * (Number(set('rate')) || 1); return [n0(f.perDay), n0(f.day), r ? n0(r) : '–', n0(Core.broughtIn(S, k))]; });
+    return toSort(m, true) + '<div class="pair"><section id="month"><h2>Day to day</h2>' + (g.length ? tb(['Group', '#Month', '#A day'], g, ['Total', n0(x.day), n0(x.perDay)]) : '<p class="soft">Nothing yet.</p>') + '</section>' +
+      '<section id="tax"><h2>Remitted to ' + h(titled(live())) + '</h2>' + tb([(live() === 'Thailand' ? 'Tax year ' : '') + yr + (yr + '-12' < set('statementsFrom') ? ', trial' : ''), '#Amount'], by.map(function (k) { return [month(k), n0(Core.broughtIn(S, k))]; }), ['Total', n0(rem)]) + taxes() + '<div class="row"><button class="main" data-go="pack" data-to="live">' + (live() === 'Thailand' ? 'Thai agent pack' : h(titled(live())) + ' pack') + '</button></div></section></div>' +
+      (mm.length ? '<section><h2>Month by month</h2>' + tb(['Month', '#A day', '>#Day to day', '#Rent and bills', '#Remitted'], mm) + '</section>' : '') + cashList(m) + txTable(m, 'live');
+  }
+  function taxes() {
+    var y = Core.taxYear(S, today()); if (!y) return '';
+    var row = function (a, b, minus) { return [a, (minus && b ? '−' : '') + n0(b)]; };
+    return tb([h(taxName()) + ' ' + y.year, '#Amount'], [row('Remitted so far', y.so), row('Expected for the year', y.income), [y.resident ? 'Estimated tax' : 'Tax: probably none, as it starts at ' + y.need + ' days', y.resident ? '<b>' + n0(Math.round(y.tax / 1000) * 1000) + '</b>' : '–']]) +
+      '<details><summary>How the tax is worked out</summary>' + tb(['', '#Amount'], [row('Remitted so far', y.so), row('Still expected this year', y.rest), row('Set amount for work costs', y.work, true), row('Personal allowance', y.self, true)].concat(y.spouse ? [row('Allowance for a husband or wife', y.spouse, true)] : []), [['Taxed', n0(y.taxed)], ['Tax', n0(y.tax)]]) + '<p class="soft">' + (y.real ? 'The rest of the year comes from what you really spend, ' + own(y.daily) + ' a day over ' + y.full + ' full months, plus the rent in your budget.' : 'The rest of the year comes from your budget, ' + own(y.daily) + ' a day plus rent. After three full months of statements it uses what you really spend.') + ' This is before any credit for ' + h(Core.same(set('home'), 'United Kingdom') ? 'UK tax' : 'tax in ' + set('home')) + ' you’ve paid. Rates checked on ' + date(Core.num(y.checked)) + '. It’s an estimate, not tax advice.</p></details>';
+  }
+  function statementList() {
+    var st = Core.statements(S, today()), first = set('statementsFrom'), last = st.reduce(function (m, x) { return x.month > m ? x.month : m; }, ''), tag = { in: ['', 'In'], waiting: ['', 'Not due yet'], missing: ['o', 'Missing'], late: ['r', 'Late'] };
+    var few = st.filter(function (x) { return x.state !== 'in' || x.month === last; }), cut = wide.Statements ? st : few, gone = st.length - few.length;
+    return '<section id="statements"><div class="row" style="justify-content:space-between"><h2>Statements</h2>' + (gone ? '<button data-wide="Statements" aria-expanded="' + !!wide.Statements + '">' + (wide.Statements ? 'Show fewer' : 'Show all ' + st.length) + '</button>' : '') + '</div>' + errors('Statements') + (cut.length ? tb(['Month', 'Account', '#'], cut.slice().sort(function (a, b) { return a.month < b.month ? 1 : a.month > b.month ? -1 : 0; }).map(function (x) { return [month(x.month), h(x.name) + tg(tag[x.state][1] + (x.state === 'waiting' ? ', ' + date(x.due) : ''), tag[x.state][0]), '<button class="cell" data-got="' + h(x.account) + '" data-m="' + x.month + '">' + (x.state === 'in' ? 'Undo' : 'I’ve added it') + '</button>']; })) : '<p class="soft">The first ones that count are for ' + month(first) + '. They’ll be listed here when that month ends.</p>') + (gone && !wide.Statements ? '<p class="soft">The other ' + (gone === 1 ? 'one is' : gone + ' are') + ' in.</p>' : '') + '</section>';
+  }
   function cashList(m) {
-    var c = Core.cash(S, today()), acc = function (id) { var x = S.Accounts.filter(function (y) { return y.id === id; })[0]; return x ? x.name : ''; };
-    var from = function (p) { var l = S.Cash.filter(function (x) { return p.items.some(function (i) { return i.ids.indexOf(x.id) >= 0; }); }).map(function (x) { return acc(x.account); }).filter(function (x, i, all) { return x && all.indexOf(x) === i; }); return l.length ? '<div class="soft">From ' + h(l.join(' and ')) + '</div>' : ''; };
-    var asks = c.parts.filter(function (p) { return p.ask; }).map(function (p) {
+    var c = Core.cash(S, today()), a = Core.num(m + '-01'), b = a + Core.monthDays(m), asks = c.parts.filter(function (p) { return p.ask; }).map(function (p) {
       return '<div class="ask" style="background:var(--pale)"><h3>' + own(p.amount) + ' from ' + date(p.from) + ' lasted ' + days(p.on.length) + '</h3><div>That’s ' + own(p.daily) + ' a day, and your usual is about ' + own(p.usual) + '. Shall I spread it together with the next withdrawal?</div><div class="row"><button class="main" data-spread="With the next" data-ids="' + h(p.ask.join(',')) + '">Yes, together</button><button data-spread="On its own" data-ids="' + h(p.ask.join(',')) + '">No, it’s right</button></div></div>';
     }).join('');
-    return '<section><div class="row" style="justify-content:space-between"><h2>Cash</h2><button data-open="Cash" data-id="new">Add a withdrawal</button></div>' + (edit.Cash ? rowForm('Cash', edit.Cash) : errors('Cash')) + asks + (c.parts.length ? '<div class="row" style="align-items:baseline"><span class="big">' + own(c.daily) + ' a day</span><span>' + own(c.month(m)) + ' in ' + month(m) + '</span></div>' : '') + '<div class="list">' + (c.parts.filter(function (p) { var a = Core.num(m + '-01'), b = a + Core.monthDays(m); return p.open ? p.from < b || m === Core.iso(today()).slice(0, 7) : p.from < b && p.to > a; }).reverse().map(function (p) {
-      return '<div><div><h3>' + own(p.amount) + '</h3><div>' + (p.open ? 'Since ' + date(p.from) + ', about ' + own(p.left) + ' left' : date(p.from) + (p.to - 1 > p.from ? ' to ' + date(p.to - 1) : '') + ', ' + own(p.daily) + ' a day') + '</div>' + from(p) + '</div><div class="row">' + S.Cash.filter(function (x) { return p.items.some(function (i) { return i.ids.indexOf(x.id) >= 0; }); }).map(function (x) { return '<button data-open="Cash" data-id="' + h(x.id) + '">' + (p.items.length > 1 || p.items[0].ids.length > 1 ? own(x.amount) + ', ' + date(Core.num(x.date)) : 'Change') + '</button>'; }).join('') + '</div></div>';
-    }).join('') || '<p class="soft">Withdrawals are taken from your statements when they’re added. You can also put one in yourself, to count it sooner. Each is spread over the days until the next one.</p>') + '</div></section>';
+    var l = c.parts.filter(function (p) { return p.open ? p.from < b || m === Core.iso(today()).slice(0, 7) : p.from < b && p.to > a; }).reverse();
+    return asks || l.length ? '<section id="cash"><h2>How long the cash lasted</h2>' + asks + (l.length ? tb(['Taken out', '#Amount', 'Lasted', '#A day'], l.map(function (p) { return [dm(Core.iso(p.from)), n0(p.amount), p.open ? 'About ' + n0(p.left) + ' left' : days(p.on.length), n0(p.daily)]; })) : '') + '</section>' : '';
+  }
+
+  // ---- The house ----
+  function houseHead() {
+    var H = Core.houseMonth(S, monthNow());
+    return moneyHead('House', H.any ? [[H.cost < 0 ? 'It earns you' : 'It costs you', p0(Math.abs(H.cost)), H.planRows.length ? 'Plan ' + p0(H.plan) : ''], ['Rent', H.rent ? p0(H.rent) : '–'], ['Reaches your bank', H.rent ? p0(H.sent) : '–', H.rent ? 'After the agent and tax' : ''], ['Paid out by you', p0(H.out)]] : [['Planned cost', p0(H.plan)]], H.any ? '' : 'Nothing is in for this month yet, so this is the plan.');
+  }
+  function housePage() {
+    var m = monthNow(), t = today(), H = Core.houseMonth(S, m), P = Core.housePlan(S, t), y = homeAt(), Y = Core.house(S, y), open = edit.House, isNew = open && open.isNew;
+    var agent = H.list.length ? tb(['From the agent’s statement', '#Amount'], [['Rent', p2(H.rent)]].concat(H.off.map(function (x) { return [h(x.name), '−' + p2(x.amount)]; })), ['Sent to you', p2(H.sent)]) : '';
+    var paid = H.paid.length ? tb(['Paid by you', '#Amount'], H.paid.map(function (x) { return [h(x.name), p2(x.amount)]; }), [['Total', p2(H.out)], [H.cost < 0 ? 'The house earns you' : 'The house costs you', p2(Math.abs(H.cost))]]) : '';
+    var plan = P ? '<section><h2>A usual month, from ' + month(P.month) + '</h2>' + tb(['', '#Amount'], P.rows.slice().sort(function (a, b) { return a.home - b.home; }).map(function (r) { return [h(r.name), (r.home > 0 ? '−' : '') + p2(Math.abs(r.home))]; }), [P.total > 0 ? 'It costs you' : 'Left for you', p2(Math.abs(P.total))]) + '</section>' : '';
+    var trs = Core.moves(S, m).filter(function (r) { return r.part === 'House'; }).map(function (r) { return { date: r.date, t: r.table, id: r.id, name: r.name, from: accName(r.account), v: -r.home }; }).concat(H.list.map(function (r) { return { date: r.date, t: 'House', id: r.id, name: r.kind + (r.note ? ', ' + r.note : ''), from: 'Agent’s statement', v: r.kind === 'Rent' ? Number(r.amount) : -Number(r.amount) }; }));
+    var tax = Y.list.length ? '<section><h2>For your tax return, ' + h(y.name) + '</h2>' + tb(['', '#Amount'], Core.HOUSE.filter(function (k) { return Y.by[k]; }).map(function (k) { return [h(k), p2(Y.by[k])]; })) + '</section>' : '';
+    var ms = monthRows(function (k) { var z = Core.houseMonth(S, k); return [z.rent ? p0(z.rent) : '–', z.rent ? p0(z.sent) : '–', p0(z.out), p0(z.cost)]; });
+    return '<div class="pair"><section id="house"><h2>Money in and out</h2>' + (agent || paid ? agent + paid : '<p class="soft">Nothing for ' + month(m) + ' yet.</p>') + '</section><div class="stack">' + plan + dates(['House'], 'House dates', 'House') + tax + '</div></div>' + (ms.length ? '<section><h2>Month by month</h2>' + tb(['Month', '#Rent', '#Sent to you', '#You paid', '#Cost'], ms) + '</section>' : '') +
+      '<section><div class="row" style="justify-content:space-between"><h2>Every house transaction</h2><button data-open="House" data-id="new">Add from the agent’s statement</button></div>' + (isNew ? rowForm('House', open) : open ? '' : errors('House')) + (trs.length ? tb(['Date', 'What', '>From', '#Amount'], Core.newestFirst(trs).map(function (r) { return open && !isNew && r.t === 'House' && open.id === r.id ? '<tr><td colspan="4" class="formcell">' + rowForm('House', open) + '</td></tr>' : { cls: r.t === 'House' ? 'tap' : '', at: r.t === 'House' ? 'data-row="House" data-id="' + h(r.id) + '"' : '', c: [dm(r.date), (r.t === 'House' ? '<button class="nm" data-open="House" data-id="' + h(r.id) + '">' + h(r.name) + '</button>' : h(r.name)) + '<small>' + h(r.from) + '</small>', h(r.from), (r.v < 0 ? '−' : '') + p2(Math.abs(r.v))] }; })) : '<p class="soft">None in ' + month(m) + '.</p>') + '</section>';
   }
 
   // ---- Fitness ----
@@ -390,10 +466,10 @@
   }
   function segPart() {
     var l = Core.segments(S).filter(function (x) { return x.count; }); if (!l.length) return '';
-    return '<section><div><h2>Your segments</h2><p class="soft">Clock time, stops included. Tell Claude about a stretch you run often to add one.</p></div><div class="list">' + l.map(function (x) {
-      var open = wide['seg' + x.id], best = Number(x.best.seconds), last = Number(x.last.seconds);
-      return '<div style="width:100%"><div style="flex:1 1 200px"><h3>' + h(x.name) + '</h3><div class="soft">' + (x.metres ? km(x.metres, 2) + ' km, ' : '') + x.count + (x.count === 1 ? ' run' : ' runs') + '</div></div><div class="row"><div><div class="soft">Best</div><b class="num">' + clock(best) + '</b><div class="soft">' + date(Core.num(x.best.date)) + '</div></div><div><div class="soft">Last run</div><b class="num">' + clock(last) + '</b><div class="soft">' + (x.last === x.best ? 'Your best' : clock(last - best) + ' slower') + '</div></div><button data-wide="seg' + h(x.id) + '" aria-expanded="' + !!open + '">' + (open ? 'Hide' : 'All times') + '</button></div>' + (open ? '<div style="flex:1 1 100%" class="times">' + x.list.slice().reverse().map(function (r) { return '<span>' + date(Core.num(r.date)) + ' <b>' + clock(Number(r.seconds)) + '</b></span>'; }).join('') + '</div>' : '') + '</div>';
-    }).join('') + '</div></section>';
+    return '<section id="segs"><h2>Your segments</h2>' + tb(['Name', '#Best', '#Latest', '#Runs'], [].concat.apply([], l.map(function (x) {
+      var k = 'seg' + x.id, open = wide[k], best = Number(x.best.seconds), last = Number(x.last.seconds);
+      return [[ '<button class="cell" data-wide="' + h(k) + '" aria-expanded="' + !!open + '">' + h(x.name) + '</button>' + (x.metres ? ' <i>' + km(x.metres, 2) + ' km</i>' : ''), '<b>' + clock(best) + '</b>', clock(last) + '<small>' + (x.last === x.best ? 'your best' : '+' + clock(last - best)) + '</small>', x.count]].concat(open ? x.list.slice().reverse().map(function (r) { return { cls: 'sub', c: [date(Core.num(r.date)), Number(r.seconds) === best ? 'Best' : '', clock(Number(r.seconds)), ''] }; }) : []);
+    }))) + '<p class="soft" style="font-size:14px">Clock time, stops included. Tap one for every time. Tell Claude about a stretch you run often to add it.</p></section>';
   }
   function monthsPart(y, first, yr) {
     var ms = Core.fitMonths(S, today(), y), any = function (k) { return ms.some(function (m) { return m[k]; }); }, tot = function (k) { return ms.reduce(function (x, m) { return x + m[k]; }, 0); }, pace = function (sec, m, per) { return m && sec ? clock(sec / (m / per)) : '–'; };
@@ -406,55 +482,51 @@
       (extra_.length ? '<section><div><h2>From your watch</h2><p class="soft">Monthly averages.</p></div><div class="scroll"><table class="nums"><thead><tr><th scope="col">Month</th>' + extra_.map(function (c) { return '<th scope="col">' + c[1] + '</th>'; }).join('') + '</tr></thead><tbody>' + ms.filter(function (m) { return extra_.some(function (c) { return m[c[0]]; }); }).reverse().map(function (m) { return '<tr><th scope="row">' + MON[+m.month.slice(5) - 1].slice(0, 3) + '</th>' + extra_.map(function (c) { return '<td>' + (m[c[0]] ? c[2](m[c[0]]) : '–') + '</td>'; }).join('') + '</tr>'; }).join('') + '</tbody></table></div></section>' : '');
   }
 
-  // ---- The house and tax at home ----
   function homeAt() { var t = Core.homeYear(S, today()), first = Core.homeYear(S, Core.num(set('first'))); return taxAt == null ? (t.year < first.year ? first : t) : Core.homeYear(S, Core.num(taxAt + '-06-01')); }
-  function edits(t, l, line_, add, empty) {
-    var open = edit[t], cut = wide[t] || open ? l : l.slice(0, 6);
-    return (open && open.isNew ? rowForm(t, open) : open ? '' : errors(t)) + '<div class="list">' + (cut.map(function (r) { return open && !open.isNew && open.id === r.id ? rowForm(t, open) : '<div><div style="flex:1 1 200px">' + line_(r) + '</div><button data-open="' + h(t) + '" data-id="' + h(r.id) + '">Change</button></div>'; }).join('') || (open ? '' : '<p class="soft">' + empty + '</p>')) + '</div><div class="row">' + (open && open.isNew ? '' : '<button data-open="' + h(t) + '" data-id="new">' + add + '</button>') + (l.length > 6 && !open ? '<button data-wide="' + h(t) + '">' + (wide[t] ? 'Show fewer' : 'Show all ' + l.length) + '</button>' : '') + '</div>';
-  }
-  function newest(l) { return l.slice().sort(function (a, b) { return a.date < b.date ? 1 : a.date > b.date ? -1 : 0; }); }
-  function homePage() {
-    var t = today(), y = homeAt(), cur = set('homeMoney'), H = Core.house(S, y), P = Core.housePlan(S, t), T = Core.homeTax(S, y), W = Core.worked(S, y), most = Number(set('workMost')), p2 = function (v) { return price(Math.round(v * 100) / 100, cur); };
-    var row = function (a, b, minus, soft) { return '<tr><th scope="row">' + h(a) + (soft ? ' <span class="soft">' + soft + '</span>' : '') + '</th><td>' + (minus && b ? '−' : '') + p2(b) + '</td></tr>'; };
-    var plan = P ? '<div><h3>A usual month, from ' + month(P.month) + '</h3><table><tbody>' + P.rows.slice().sort(function (a, b) { return a.home - b.home; }).map(function (r) { return row(r.name, Math.abs(r.home), r.home > 0); }).join('') + '</tbody><tfoot><tr><th scope="row">' + (P.total > 0 ? 'What the house costs you' : 'What’s left for you') + '</th><td>' + p2(Math.abs(P.total)) + '</td></tr></tfoot></table></div>' : '';
-    var got = H.list.length ? '<div><h3>So far in this tax year</h3><table><tbody>' + Core.HOUSE.filter(function (k) { return H.by[k]; }).map(function (k) { return row(k, H.by[k], k !== 'Rent'); }).join('') + '</tbody><tfoot><tr><th scope="row">' + (H.left < 0 ? 'Cost to you' : 'Left for you') + '</th><td>' + p2(Math.abs(H.left)) + '</td></tr></tfoot></table></div>' : '';
-    var hs = plan || H.list.length || edit.House ? '<section id="house"><h2>The house</h2>' + (H.held ? '<div><span class="big">' + p2(H.held) + '</span><div>of tax held back from the rent, to put on your tax return.</div></div>' : '') + '<div class="two">' + plan + got + '</div>' + edits('House', newest(H.list), function (r) { return '<h3>' + h(r.kind) + ', ' + price(r.amount, cur) + '</h3><div class="soft">' + date(Core.num(r.date)) + (r.note ? ', ' + h(r.note) : '') + '</div>'; }, 'Add a payment', 'Nothing recorded for this tax year yet. The agent’s monthly statement has the rent, their fee and the tax held back.') + '</section>' : '<section id="house"><h2>The house</h2>' + edits('House', [], null, 'Add a payment', 'If you let a house, record the rent and what comes off it here.') + '</section>';
-    var tx = '<section id="hometax"><h2>Tax already taken</h2>' + (T.kinds.length ? '<div class="scroll"><table class="nums"><thead><tr><th scope="col">Before tax</th><th scope="col">Amount</th><th scope="col">Tax taken</th></tr></thead><tbody>' + T.kinds.map(function (k) { return '<tr><th scope="row">' + h(k.name) + '</th><td>' + p2(k.amount) + '</td><td>' + p2(k.tax) + '</td></tr>'; }).join('') + '</tbody><tfoot><tr><th scope="row">Total</th><td>' + p2(T.amount) + '</td><td>' + p2(T.tax) + '</td></tr></tfoot></table></div>' : '') + edits('Pay and Interest', newest(T.list), function (r) { return '<h3>' + h(r.kind) + ', ' + price(r.amount, cur) + '</h3><div class="soft">' + date(Core.num(r.date)) + ', ' + price(r.tax || 0, cur) + ' tax taken' + (r.note ? ', ' + h(r.note) : '') + '</div>'; }, 'Add pay or interest', 'Nothing recorded yet. Add each month’s pay and the tax taken from it, and savings interest once a year.') + '<p class="soft">Rent comes from the house above. This only records what has been taken. Your accountant works out what’s due.</p></section>';
-    var dw = '<section id="worked"><h2>Days worked in ' + h(land(set('home'))) + '</h2><div><span class="big">' + W + (most ? ' of ' + most : '') + '</span><div>' + (most ? (W > most ? '<b>' + (W - most) + ' over your limit.</b>' : most - W + ' left in this tax year.') : 'in this tax year.') + ' Add any day with more than 3 hours of work.</div></div>' + (most ? '<div class="meter' + (W > most ? ' bad' : '') + '"><i style="width:' + Math.min(100, W / most * 100) + '%"></i></div>' : '') + edits('Days Worked', newest(Core.within(S['Days Worked'], y)), function (r) { return '<h3>' + date(Core.num(r.date), true) + '</h3>' + (r.note ? '<div class="soft">' + h(r.note) + '</div>' : ''); }, 'Add a day', 'None so far.') + '</section>';
-    return '<section style="gap:8px"><div class="row" style="justify-content:space-between"><h2>Tax year ' + h(y.name) + '</h2><div class="row"><button data-tax="' + (y.year - 1) + '">Earlier</button><button data-tax="' + (y.year + 1) + '">Later</button></div></div><p class="soft">' + span(y.from, y.to) + '</p></section>' + hs + tx + dw + dates() + '<section><h2>Year-end pack</h2><p>Days in each country with the flights behind them, tax, and the house, on one page to print or send to your accountant.</p><div><button class="main" data-go="pack">Open the pack</button></div></section>';
-  }
-  function dates() {
-    var t = today(), l = Core.keyDates(S, t), open = edit['Key Dates'], warn = Number(set('warn'));
-    return '<section id="dates"><h2>Dates to remember</h2>' + (open && open.isNew ? rowForm('Key Dates', open) : open ? '' : errors('Key Dates')) + '<div class="list">' + (l.map(function (d) {
-      var r = d.row; if (open && !open.isNew && open.id === r.id) return rowForm('Key Dates', open);
-      return '<div><div style="flex:1 1 220px"><h3>' + h(r.name) + '</h3><div>' + date(d.date) + (r.note ? '. <span class="soft">' + h(r.note) + '</span>' : '') + '</div></div><div class="row"><span class="tag ' + (d.days < 0 ? 'red' : d.days <= warn ? 'amber' : '') + '">' + (d.days < 0 ? 'Passed' : d.days === 0 ? 'Today' : days(d.days)) + '</span><button data-did="' + h(r.id) + '">' + (edit.did === r.id ? (r.again === 'Every year' ? 'Tap again: move it on a year' : 'Tap again to remove it') : 'Done') + '</button><button data-open="Key Dates" data-id="' + h(r.id) + '">Change</button></div></div>';
-    }).join('') || (open ? '' : '<p class="soft">Renewals, certificates and tax deadlines.</p>')) + '</div>' + (open && open.isNew ? '' : '<div><button data-open="Key Dates" data-id="new">Add a date</button></div>') + '</section>';
+  // Things still to come, so the soonest is first.
+  function dates(areas, title, area) {
+    var t = today(), l = Core.keyDates(S, t, areas), open = edit['Key Dates'], warn = Number(set('warn')), here = open && (open.isNew ? areas.indexOf(open.area) >= 0 || open.home === area : l.some(function (d) { return d.row.id === open.id; }));
+    return '<section id="dates"><div class="row" style="justify-content:space-between"><h2>' + title + '</h2><button data-open="Key Dates" data-id="new" data-area="' + area + '">Add a date</button></div>' + (here && open.isNew ? rowForm('Key Dates', open) : open ? '' : errors('Key Dates')) + (l.length ? tb(['What', 'When', ''], l.map(function (d) {
+      var r = d.row; if (here && !open.isNew && open.id === r.id) return '<tr><td colspan="3" class="formcell">' + rowForm('Key Dates', open) + '</td></tr>';
+      return { cls: 'tap', at: 'data-row="Key Dates" data-id="' + h(r.id) + '"', c: ['<button class="nm" data-open="Key Dates" data-id="' + h(r.id) + '">' + h(r.name) + '</button>' + (d.days < 0 ? tg('Passed', 'r') : d.days <= warn ? tg(d.days ? days(d.days) : 'Today', 'o') : '') + (r.note ? '<small class="all">' + h(r.note) + '</small>' : ''), date(d.date), '<button class="cell" data-did="' + h(r.id) + '">' + (edit.did === r.id ? (r.again === 'Every year' ? 'Tap again: move it on a year' : 'Tap again to remove it') : 'Done') + '</button>'] };
+    })) : here ? '' : '<p class="soft">None yet.</p>') + '</section>';
   }
 
-  // ---- The year-end pack ----
+  // ---- The two packs: one for the tax office where you live, one for home ----
+  function packAt() {
+    var t = today(), k = packKind === 'live', y = function (n) { return k ? +Core.iso(n).slice(0, 4) : Core.homeYear(S, n).year; }, a = y(Core.num(set('first'))), b = Math.max(a, y(t)), l = [], i; for (i = b; i >= a; i--) l.push(String(i));
+    // Early in a new year, the one people want is the year that just ended.
+    var early = l.length > 1 && +l[0] === y(t) && y(t - 120) < +l[0];
+    return { years: l, year: l.indexOf(packYear) >= 0 ? packYear : l[early ? 1 : 0], live: k };
+  }
+  function packSpan(P) { if (!P.live) { var h_ = Core.homeYear(S, Core.num(P.year + '-06-01')); return { from: h_.from, to: h_.to, name: h_.name, home: h_ }; } return { from: Core.num(P.year + '-01-01'), to: Core.num(P.year + '-12-31'), name: P.year }; }
   function pack() {
-    var t = today(), yrs = [], a = +set('first').slice(0, 4), b = Math.max(a, +Core.iso(t).slice(0, 4)), i; for (i = a; i <= b; i++) yrs.push(String(i));
-    var y = yrs.indexOf(packYear) >= 0 ? packYear : yrs[yrs.length - 1] === Core.iso(t).slice(0, 4) && yrs.length > 1 && Core.iso(t).slice(5, 7) < '07' ? yrs[yrs.length - 2] : yrs[yrs.length - 1];
-    var ya = Core.num(y + '-01-01'), yb = Core.num(y + '-12-31'), hy = Core.homeYear(S, Core.num(y + '-06-01')), cur = set('homeMoney'), p2 = function (v) { return price(Math.round(v * 100) / 100, cur); };
-    var tab = function (head, rows, foot) { return '<div class="scroll"><table class="nums"><thead><tr>' + head.map(function (x) { return '<th scope="col">' + h(x) + '</th>'; }).join('') + '</tr></thead><tbody>' + rows.map(function (r) { return '<tr>' + r.map(function (x, k) { return k ? '<td>' + h(x) + '</td>' : '<th scope="row">' + h(x) + '</th>'; }).join('') + '</tr>'; }).join('') + '</tbody>' + (foot ? '<tfoot><tr>' + foot.map(function (x, k) { return k ? '<td>' + h(x) + '</td>' : '<th scope="row">' + h(x) + '</th>'; }).join('') + '</tr></tfoot>' : '') + '</table></div>'; };
-    var part = function (p, from, to) { var d = Core.daysIn(S, p.id, from, to), last = Math.min(to, t), used = last >= from ? Core.daysIn(S, p.id, from, last) : { list: [], air: 0, all: 0 }, so = function (c) { var x = used.list.filter(function (q) { return q.country === c; })[0]; return x ? x.days : 0; }; return tab(['Country', 'Days so far', 'With booked plans'], d.list.map(function (x) { return [x.country, so(x.country), x.days]; }).concat(d.air ? [['In the air at midnight', used.air, d.air]] : []), ['Total', used.all, d.all]); };
-    var fl = function (p, from, to) { return S.Flights.filter(function (f) { return Core.people(f).indexOf(p.id) >= 0 && f.status !== 'Missed it' && f.status !== 'Cancelled' && Core.num(f.arrive) >= from && Core.num(f.leave) <= to; }).sort(function (m, n) { return m.leave < n.leave ? -1 : 1; }); };
-    var ppl = S.People.map(function (p) { var f = fl(p, ya, hy.to); return '<section><h2>' + h(p.name) + '</h2><div class="two"><div><h3>Calendar year ' + y + '</h3>' + part(p, ya, yb) + '</div>' + (hy.name === y ? '' : '<div><h3>UK tax year ' + h(hy.name) + '</h3>' + part(p, hy.from, hy.to) + '</div>') + '</div><h3>Flights behind those days</h3>' + (f.length ? tab(['Leaves', 'Arrives', 'From', 'To', 'Flight', 'Status'], f.map(function (x) { return [day3(x.leave), day3(x.arrive), land(x.from), land(x.to), x.flight, x.status]; })) : '<p class="soft">None in these dates.</p>') + '</section>'; }).join('');
-    var tax = Core.taxYear(S, t), used = [], m = y + '-01'; for (i = 0; i < 12; i++, m = Core.nextMonth(m)) { var v = Core.broughtIn(S, m); if (v) used.push([month(m), own(v)]); }
-    var th = '<section><h2>Money used in ' + h(live()) + ' in ' + y + '</h2>' + (used.length ? tab(['Month', 'Amount'], used, ['Total', own(Core.broughtIn(S, y))]) : '<p class="soft">Nothing recorded for this year yet.</p>') + (tax && tax.year === y ? '<p>' + h(taxName()) + ' estimate for the full year: about ' + own(Math.round(tax.tax / 1000) * 1000) + ', on ' + own(tax.income) + ' used. Rates checked on ' + date(Core.num(tax.checked)) + '. Before any credit for tax paid at home.</p>' : '') + '<p class="soft noprint">Every payment is in the list you can download above.</p><p class="onlyprint">Every payment is in the list that comes with this pack.</p></section>';
-    var H = Core.house(S, hy), T = Core.homeTax(S, hy);
-    var uk = '<section><h2>UK tax year ' + h(hy.name) + '</h2><div class="two"><div><h3>Income and tax already taken</h3>' + (T.kinds.length ? tab(['', 'Before tax', 'Tax taken'], T.kinds.map(function (k) { return [k.name, p2(k.amount), p2(k.tax)]; }), ['Total', p2(T.amount), p2(T.tax)]) : '<p class="soft">Nothing recorded yet.</p>') + '</div><div><h3>The house</h3>' + (H.list.length ? tab(['', 'Amount'], Core.HOUSE.filter(function (k) { return H.by[k]; }).map(function (k) { return [k, (k === 'Rent' ? '' : '−') + p2(H.by[k])]; })) : '<p class="soft">Nothing recorded yet.</p>') + '</div></div><p>Days with more than 3 hours of work in the UK: <b>' + Core.worked(S, hy) + '</b></p></section>';
-    return '<section class="noprint"><div class="row">' + yrs.map(function (x) { return '<button data-pack="' + x + '"' + (x === y ? ' class="main" aria-pressed="true"' : '') + '>' + x + '</button>'; }).join('') + '</div><div class="row"><button class="main" data-do="print">Print or save as a PDF</button><button data-do="lists">Download every payment</button><button class="plain" data-go="home">Back</button></div></section><p class="onlyprint">Year-end pack for ' + y + ', made on ' + date(t, true) + '</p>' + ppl + th + uk + '<p class="soft">A person counts as being in the country where they end the day. Made from the details in Life Dashboard. It isn’t tax advice.</p>';
+    var P = packAt(), Y = packSpan(P), t = today(), where_ = P.live ? live() : set('home'), last = Math.min(Y.to, t);
+    var ppl = S.People.map(function (p) {
+      var d = Core.daysIn(S, p.id, Y.from, Y.to), used = last >= Y.from ? Core.daysIn(S, p.id, Y.from, last) : { list: [], air: 0, all: 0 }, so = function (c) { var x = used.list.filter(function (q) { return q.country === c; })[0]; return x ? x.days : 0; };
+      var fl = Core.newestFirst(S.Flights.filter(function (f) { return Core.people(f).indexOf(p.id) >= 0 && f.status !== 'Missed it' && f.status !== 'Cancelled' && Core.num(f.arrive) >= Y.from && Core.num(f.leave) <= Y.to; }).map(function (f) { return Object.assign({ date: f.leave }, f); }));
+      return '<section><h2>' + h(p.name) + ': ' + days(so(where_)) + ' in ' + h(land(where_)) + '</h2><div class="pair"><div>' + tb(['Country', '#Days so far', '#With booked plans'], d.list.map(function (x) { return [h(x.country), so(x.country), x.days]; }).concat(d.air ? [['In the air at midnight', used.air, d.air]] : []), ['Total', used.all, d.all]) + '</div><div>' + (fl.length ? tb(['Leaves', 'From and to', 'Flight', '>Status'], fl.map(function (x) { return [day3(x.leave), h(cap(land(x.from))) + ' to ' + h(land(x.to)) + (x.arrive !== x.leave ? ' <i>lands ' + dm(x.arrive) + '</i>' : ''), h(x.flight), h(x.status)]; })) : '<p class="soft">No flights in these dates.</p>') + '</div></div></section>';
+    }).join('');
+    var body = P.live ? packLive(P, Y) : packHome(P, Y);
+    return '<section class="noprint"><div class="row">' + P.years.map(function (x) { return '<button data-pack="' + x + '"' + (x === P.year ? ' class="main" aria-pressed="true"' : '') + '>' + (P.live ? x : h(Core.homeYear(S, Core.num(x + '-06-01')).name)) + '</button>'; }).join('') + '</div><div class="row"><button class="main" data-do="print">Print or save as a PDF</button><button data-do="lists">Download the list</button><button class="plain" data-go="' + packKind + '">Back</button></div></section><p class="onlyprint">' + h(label('pack')) + ', ' + span(Y.from, Y.to) + ', made on ' + date(t, true) + '</p><p class="noprint soft">' + span(Y.from, Y.to) + '</p>' + body + ppl + '<p class="soft">A person counts as being in the country where they end the day. Made from the details in Life Dashboard. It isn’t tax advice.</p>';
+  }
+  function remitted(P) { var out = [], m = P.year + '-01', i; for (i = 0; i < 12; i++, m = Core.nextMonth(m)) out = Core.moves(S, m).filter(function (r) { return r.sent; }).concat(out); return out; }
+  function packLive(P) {
+    var l = remitted(P), acc = [], by = {}, all_ = {}; l.forEach(function (r) { var m = r.date.slice(0, 7), a = accName(r.account) || 'Not sure'; if (acc.indexOf(a) < 0) acc.push(a); (by[m] = by[m] || {})[a] = (by[m][a] || 0) + r.own; by[m].all = (by[m].all || 0) + r.own; all_[a] = (all_[a] || 0) + r.own; all_.all = (all_.all || 0) + r.own; });
+    var f = function (v) { return v ? v.toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : '–'; };
+    return '<section><h2>Remitted to ' + h(titled(live())) + ', ' + P.year + '</h2>' + (l.length ? tb(['Month'].concat(acc.map(function (a) { return '#' + h(a); }), ['#Total']), Object.keys(by).sort().reverse().map(function (m) { return [month(m)].concat(acc.map(function (a) { return f(by[m][a]); }), [f(by[m].all)]); }), ['Total'].concat(acc.map(function (a) { return f(all_[a]); }), [f(all_.all)])) + '<p class="soft">In ' + h(set('liveMoney') === 'THB' ? 'baht' : set('liveMoney')) + '. Money counts on the day it’s spent there from an account held abroad, or the day it reaches an account held there. Cash counts in full on the day it’s taken out, with the machine’s fee.</p>' : '<p class="soft">Nothing recorded for this year yet.</p>') + '</section>';
+  }
+  function packHome(P, Y) {
+    var T = Core.homeTax(S, Y.home), H = Core.house(S, Y.home), pay = Core.newestFirst(Core.within(S['Pay and Interest'], Y.home)), uk = Core.same(set('home'), 'United Kingdom');
+    return '<section><h2>Income and tax taken, ' + h(Y.name) + '</h2>' + (pay.length ? tb(['Date', 'What', '#Before tax', '#Tax taken'], pay.map(function (r) { return [day3(r.date), h(r.kind) + (r.note ? '<small class="pc">' + h(r.note) + '</small>' : ''), p2(Number(r.amount)), p2(Number(r.tax) || 0)]; }), ['Total', '', p2(T.amount), p2(T.tax)]) : '<p class="soft">Nothing recorded yet.</p>') + '</section><section><h2>The house, ' + h(Y.name) + '</h2>' + (H.list.length ? tb(['', '#Amount'], Core.HOUSE.filter(function (k) { return H.by[k]; }).map(function (k) { return [h(k), (k === 'Rent' ? '' : '−') + p2(H.by[k])]; })) : '<p class="soft">Nothing recorded yet.</p>') + '</section>' + (uk ? '<section><h2>Days worked in the UK</h2><p>Days with more than 3 hours of work: <b>' + Core.worked(S, Y.home) + '</b></p></section>' : '');
   }
   function day3(d) { var p = d.split('-').map(Number); return p[2] + '\u00a0' + MON[p[1] - 1].slice(0, 3) + '\u00a0' + p[0]; }
   function lists() {
-    var y = document.querySelector('[data-pack][aria-pressed]'); y = y ? y.dataset.pack : Core.iso(today()).slice(0, 4);
-    var hy = Core.homeYear(S, Core.num(y + '-06-01')), acc = function (id) { var a = S.Accounts.filter(function (x) { return x.id === id; })[0]; return a ? a.name : ''; }, out = [['List', 'Date', 'What', 'Amount', 'Currency', 'Tax taken', 'From', 'Kind']], th = 'Used in ' + live() + ' ' + y;
-    S.Spending.filter(function (r) { return r.where === 'Inside' && r.kind !== 'Leave out' && String(r.date).slice(0, 4) === y; }).map(function (r) { return [th, r.date, r.name, r.amount, r.currency, '', acc(r.account), r.kind]; }).concat(S.Cash.filter(function (r) { return String(r.date).slice(0, 4) === y; }).map(function (r) { return [th, r.date, 'Cash withdrawal', r.amount, set('liveMoney'), '', acc(r.account), 'Cash']; })).sort(function (a, b) { return a[1] < b[1] ? -1 : 1; }).forEach(function (r) { out.push(r); });
-    Core.within(S.House, hy).forEach(function (r) { out.push(['House ' + hy.name, r.date, r.kind, r.amount, set('homeMoney'), '', '', r.note]); });
-    Core.within(S['Pay and Interest'], hy).forEach(function (r) { out.push(['UK income ' + hy.name, r.date, r.kind, r.amount, set('homeMoney'), r.tax, '', r.note]); });
+    var P = packAt(), Y = packSpan(P), out;
+    if (P.live) out = [['Date', 'What', 'Type', set('liveMoney'), 'Fee included', 'From']].concat(remitted(P).reverse().map(function (r) { return [r.date, r.name, r.table === 'Cash' ? 'Cash' : r.kind === 'Top-up' ? 'Transfer' : r.group, r.own.toFixed(2), r.fee ? r.fee.toFixed(2) : '', accName(r.account)]; }));
+    else out = [['List', 'Date', 'What', 'Amount', 'Tax taken', 'Note']].concat(Core.within(S['Pay and Interest'], Y.home).map(function (r) { return ['Income', r.date, r.kind, r.amount, r.tax, r.note]; }), Core.within(S.House, Y.home).map(function (r) { return ['House', r.date, r.kind, r.amount, '', r.note]; }), Core.within(S['Days Worked'], Y.home).map(function (r) { return ['Day worked', r.date, '', '', '', r.note]; }));
     // A cell that starts like a formula is kept as text.
-    save('Life Dashboard payments ' + y + '.csv', '\ufeff' + out.map(function (r) { return r.map(function (v) { v = v == null ? '' : String(v); if (/^[=+@\t]/.test(v) || /^-(?!\d+(\.\d+)?$)/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n'), 'text/csv');
+    save(label('pack') + ' ' + Y.name + '.csv', '\ufeff' + out.map(function (r) { return r.map(function (v) { v = v == null ? '' : String(v); if (/^[=+@\t]/.test(v) || /^-(?!\d+(\.\d+)?$)/.test(v)) v = "'" + v; return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; }).join(','); }).join('\r\n'), 'text/csv');
   }
   function save(name, text, type) { var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type })); a.download = name; a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 5000); }
 
@@ -524,24 +596,27 @@
   }
 
   // ---- Drawing ----
-  var VIEWS = { now: 'Now', trips: 'Trips', budget: 'Budget', fitness: 'Fitness', home: 'Home', setup: 'Set up', pack: 'Year-end pack' };
-  function shows(v) { return v === 'pack' ? false : v === 'budget' ? yesBudget() : v === 'fitness' ? Core.yes(set('fitness')) : v === 'home' ? yesBudget() && Core.same(set('home'), 'United Kingdom') : true; }
-  function label(v) { return v === 'home' ? 'UK' : VIEWS[v]; }
+  var VIEWS = { now: 'Now', trips: 'Trips', uk: 'UK', live: 'Live', house: 'House', fitness: 'Fitness', setup: 'Set up', pack: 'Pack' };
+  function shows(v) { return v === 'uk' || v === 'live' || v === 'pack' ? yesBudget() : v === 'fitness' ? Core.yes(set('fitness')) : v === 'house' ? yesBudget() && (Core.same(set('home'), 'United Kingdom') || S.House.length > 0 || S['Budget Lines'].some(function (r) { return r.part === 'House'; })) : true; }
+  function label(v) { return v === 'uk' ? (Core.same(set('home'), 'United Kingdom') ? 'UK' : titled(set('home'))) : v === 'live' ? titled(live()) : v === 'pack' ? (packKind === 'live' ? (live() === 'Thailand' ? 'Thai agent pack' : titled(live()) + ' pack') : label('uk') + ' tax pack') : VIEWS[v]; }
+  var COG = '<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="6.5"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/></svg>';
   function draw() {
     if (!D) return welcome();
     if (!S.People.length) view = 'setup';
-    if (!shows(view) && !(view === 'pack' && shows('home'))) view = 'now';
-    var nav = '<nav aria-label="Pages"><b>' + date(today(), true) + '</b>' + Object.keys(VIEWS).filter(shows).map(function (v) { return '<button data-go="' + v + '"' + (S.People.length || v === 'setup' ? '' : ' disabled') + (v === view || view === 'pack' && v === 'home' ? ' aria-current="page"' : '') + '>' + label(v) + '</button>'; }).join('') + '</nav>';
-    $('app').innerHTML = (D.demo ? '<div class="demo"><div class="in row"><span>These people and figures are made up. Change anything you like.</span><button data-do="own">Start with my own details</button></div></div>' : '') + (S.People.length ? strip() : '') + (can ? '' : '<div class="strip red"><div class="in">This browser isn’t letting the app keep anything. Your changes will go when you close it.</div></div>') + linkLine() + (note ? '<div class="in" style="padding-block:12px"><div class="err" role="alert"><p>' + h(note) + '</p></div></div>' : '') + clashList() + '<header class="sea"><div class="in">' + nav + (view === 'now' ? top() + asks() + timeline() + visa() : '<h1>' + h(view === 'home' ? 'UK house and tax' : VIEWS[view]) + '</h1>') + '</div></header><main class="in">' + (view === 'now' ? errors('Flights') + errors('Checklist') + arriving() + facts() + soonList() : view === 'trips' ? trips() : view === 'budget' ? budget() : view === 'fitness' ? fitness() : view === 'home' ? homePage() : view === 'pack' ? pack() : setup()) + '</main>';
+    if (!shows(view)) view = 'now';
+    var on = view === 'pack' ? packKind : view, tabs = Object.keys(VIEWS).filter(function (v) { return v !== 'setup' && v !== 'pack' && shows(v); });
+    var nav = '<div class="hd"><b>' + date(today(), true) + '</b>' + (S.People.length ? '<nav aria-label="Pages">' + tabs.map(function (v) { return '<button data-go="' + v + '"' + (v === on ? ' aria-current="page"' : '') + '>' + h(label(v)) + '</button>'; }).join('') + '</nav>' : '') + '<button class="cog" data-go="setup" aria-label="Set up" title="Set up"' + (view === 'setup' ? ' aria-current="page"' : '') + '>' + COG + '</button></div>';
+    var HEAD = { uk: ukHead, live: liveHead, house: houseHead }, BODY = { trips: trips, uk: ukPage, live: livePage, house: housePage, fitness: fitness, pack: pack, setup: setup };
+    $('app').innerHTML = (D.demo ? '<div class="demo"><div class="in row"><span>These people and figures are made up. Change anything you like.</span><button data-do="own">Start with my own details</button></div></div>' : '') + (S.People.length ? strip() : '') + (can ? '' : '<div class="strip red"><div class="in">This browser isn’t letting the app keep anything. Your changes will go when you close it.</div></div>') + linkLine() + (note ? '<div class="in" style="padding-block:12px"><div class="err" role="alert"><p>' + h(note) + '</p></div></div>' : '') + clashList() + '<header class="sea"><div class="in">' + nav + (view === 'now' ? top() + asks() + timeline() + visa() : HEAD[view] ? HEAD[view]() : '<h1>' + h(label(view)) + '</h1>') + '</div></header><main class="in">' + (view === 'now' ? errors('Flights') + errors('Checklist') + arriving() + facts() + soonList() : BODY[view]()) + '</main>';
   }
   function soonList() {
     var f = S.Flights.filter(function (x) { return x.status === 'Booked' && Core.num(x.leave) >= today(); }).sort(flightOrder).slice(0, 3);
     return '<section><h2>Next flights</h2><div class="list">' + (f.map(function (x) { return '<div><div><h3>' + h(cap(land(x.from))) + ' to ' + h(land(x.to)) + '</h3><div>' + h(cap(who(Core.people(x)))) + (x.flight ? ', ' + h(x.flight) : '') + '</div>' + flightWhen(x) + '</div></div>'; }).join('') || '<p class="soft">Nothing booked.</p>') + '</div><div><button class="main" data-edit="new">Add a flight</button></div></section>';
   }
-  function go(v, to) { view = v; all = false; edit = {}; errs = {}; if (v === 'budget' && to === 'month') shown = ''; draw(); scrollTo(0, 0); var e = to && to !== 'month' && $(to); if (e) e.scrollIntoView({ block: 'start' }); }
+  function go(v, to) { view = v; edit = {}; errs = {}; if (v === 'pack') packKind = to || packKind; else if (v === 'live' && to === 'month') shown = ''; draw(); scrollTo(0, 0); var e = to && to !== 'month' && v !== 'pack' && $(to); if (e) e.scrollIntoView({ block: 'start' }); }
   function read(form) { var o = {}; [].forEach.call(form.elements, function (e) { if (!e.name) return; if (e.type === 'checkbox') { o.people = o.people || []; if (e.checked) o.people.push(e.value); } else o[e.name] = e.value.trim(); }); if (o.people) o.people = o.people.join(', '); return o; }
   function keep(form) { var t = form.dataset.form === 'flight' ? 'Flights' : form.dataset.t; if (t && edit[t]) Object.assign(edit[t], read(form)); return t; }
-  function put(t, row, done) { var r = copy(row), isNew = r.isNew; delete r.isNew; store(t, isNew ? S[t].concat(r) : S[t].map(function (x) { return x.id === r.id ? r : x; }), done); }
+  function put(t, row, done) { var r = copy(row), isNew = r.isNew; delete r.isNew; delete r.home; store(t, isNew ? S[t].concat(r) : S[t].map(function (x) { return x.id === r.id ? r : x; }), done); }
 
   document.addEventListener('submit', function (e) {
     e.preventDefault(); var f = e.target;
@@ -552,18 +627,19 @@
     put(t, r);
   });
   document.addEventListener('click', function (e) {
-    var b = e.target.closest('button'); if (!b || !D) return; var d = b.dataset, form = b.closest('form');
+    var b = e.target.closest('button'); if (!b && D) { var tr = e.target.closest('tr[data-row]'); if (tr && !e.target.closest('a,form')) b = tr.querySelector('.nm'); } if (!b || !D) return; var d = b.dataset, form = b.closest('form');
     if (form && b.type === 'button') keep(form);
     if (!d.remove && !d.drop) edit.sure = false; if (!d.do) edit.ask = ''; if (!d.did) edit.did = '';
     if (d.do || d.sync || d.settle) return;
     if (d.go) go(d.go, d.to);
     else if (d.status) store('Flights', S.Flights.map(function (f) { return f.id === d.id ? Object.assign({}, f, { status: d.status }) : f; }));
     else if (d.edit) { view = 'trips'; errs = {}; edit = { Flights: d.edit === 'new' ? { id: newId(), isNew: true, from: set('live'), to: '', people: S.People.map(function (p) { return p.id; }).join(', '), status: 'Booked' } : copy(S.Flights.filter(function (f) { return f.id === d.edit; })[0]) }; draw(); scrollTo(0, 0); }
-    else if (d.open) { errs = {}; edit = {}; if (d.view) view = d.view; edit[d.open] = d.id === 'new' ? blank(d.open) : copy(S[d.open].filter(function (r) { return r.id === d.id; })[0]); draw(); var f = document.querySelector('form[data-t="' + d.open + '"]'); if (f) f.scrollIntoView({ block: 'nearest' }); }
+    else if (d.open) { errs = {}; edit = {}; if (d.view) view = d.view; edit[d.open] = d.id === 'new' ? Object.assign(blank(d.open), d.area ? { area: d.area, home: d.area } : {}) : copy(S[d.open].filter(function (r) { return r.id === d.id; })[0]); draw(); var f = document.querySelector('form[data-t="' + d.open + '"]'); if (f) f.scrollIntoView({ block: 'nearest' }); }
     else if (d.cancel) { delete edit[d.cancel]; delete errs[d.cancel]; draw(); }
     else if (d.drop || d.remove) { var t = d.drop ? 'Flights' : d.remove, id = edit[t].id; if (!edit.sure) { edit.sure = true; return draw(); } edit.sure = false; store(t, S[t].filter(function (r) { return r.id !== id; })); }
-    else if (d.month) { var m = monthNow(); shown = d.month === '1' ? Core.nextMonth(m) : Core.iso(Core.num(m + '-01') - 1).slice(0, 7); all = false; draw(); }
-    else if (d.show) { shown = d.show; all = false; draw(); var mm = $('month'); if (mm) mm.scrollIntoView({ block: 'start' }); }
+    else if (d.month) { var m = monthNow(); shown = d.month === '1' ? Core.nextMonth(m) : Core.iso(Core.num(m + '-01') - 1).slice(0, 7); draw(); }
+    else if (d.show) { shown = d.show; edit = {}; draw(); scrollTo(0, 0); }
+    else if (d.filt != null) { filt[d.side] = d.filt; draw(); }
     else if (d.set != null) { errs = {}; if (d.view) view = d.view; edit = d.set ? { settings: d.set } : {}; draw(); var sf = document.querySelector('form[data-form=settings]'); if (sf) sf.scrollIntoView({ block: 'nearest' }); }
     else if (d.fit) { fitYear = d.fit; draw(); }
     else if (d.tax) { taxAt = d.tax; edit = {}; draw(); }
@@ -571,16 +647,16 @@
     else if (d.did) { if (edit.did !== d.did) { edit.did = d.did; return draw(); } edit.did = ''; store('Key Dates', S['Key Dates'].map(function (x) { return x.id !== d.did ? x : x.again === 'Every year' ? Object.assign({}, x, { date: Core.yearOn(x.date) }) : null; }).filter(Boolean)); }
     else if (d.wide) { wide[d.wide] = !wide[d.wide]; draw(); }
     else if (d.tick) { var tid = d.tick + '-' + d.who + '-' + d.in, had = S.Checklist.some(function (x) { return x.id === tid; }); store('Checklist', had ? S.Checklist.filter(function (x) { return x.id !== tid; }) : S.Checklist.concat({ id: tid, what: d.tick, person: d.who, visit: d.in, done: Core.iso(today()) })); }
-    else if (d.all) { all = !all; draw(); }
     else if (d.kind) store('Spending', S.Spending.map(function (r) { return r.id === d.id ? Object.assign({}, r, { kind: d.kind }) : r; }));
     else if (d.reg) { var g = Core.newRegular(S)[+d.n]; if (!g) return draw(); store('Regular Payments', g.row ? S['Regular Payments'].map(function (r) { return r.id === g.row.id ? Object.assign({}, r, { status: d.reg }) : r; }) : S['Regular Payments'].concat({ id: newId(), name: g.name, amount: g.amount, currency: g.currency, per: 'Month', account: g.account, status: d.reg, seen: g.seen })); }
     else if (d.regid) store('Regular Payments', S['Regular Payments'].map(function (r) { return r.id === d.regid ? Object.assign({}, r, { status: 'Not regular' }) : r; }));
     else if (d.spread) { var ids = d.ids.split(','); store('Cash', S.Cash.map(function (x) { return ids.indexOf(x.id) >= 0 ? Object.assign({}, x, { spread: d.spread }) : x; })); }
     else if (d.got) { var has = S.Statements.some(function (x) { return x.account === d.got && x.month === d.m; }); store('Statements', has ? S.Statements.filter(function (x) { return !(x.account === d.got && x.month === d.m); }) : S.Statements.concat({ id: newId(), account: d.got, month: d.m, added: Core.iso(today()) })); }
   });
+  document.addEventListener('change', function (e) { if (e.target.id !== 'mpick') return; shown = e.target.value; edit = {}; draw(); });
   function blank(t) {
     var r = { id: newId(), isNew: true };
-    return Object.assign(r, { People: { start: set('home'), report: 'No' }, Cash: { date: Core.iso(today()), spread: '' }, Spending: { date: Core.iso(today()), currency: set('liveMoney'), where: 'Inside', group: 'Other', kind: 'Everyday' }, 'Regular Payments': { currency: set('homeMoney'), per: 'Month', status: 'Yes' }, Limits: { country: set('home'), kind: 'No more than', count: 'Every day' }, Accounts: { where: 'Inside', currency: set('homeMoney'), statements: 'Every month', due: '3' }, House: { date: Core.iso(today()), kind: 'Rent' }, 'Pay and Interest': { date: Core.iso(today()), kind: 'Pay' }, 'Days Worked': { date: Core.iso(today()) }, 'Key Dates': { area: 'House', again: 'Every year' }, 'Budget Lines': { where: 'Inside', currency: set('liveMoney'), per: 'Month' } }[t]);
+    return Object.assign(r, { People: { start: set('home'), report: 'No' }, Cash: { date: Core.iso(today()), spread: '' }, Spending: { date: Core.iso(today()), currency: set(view === 'uk' ? 'homeMoney' : 'liveMoney'), where: view === 'uk' ? 'Outside' : 'Inside', group: 'Other', kind: 'Everyday' }, 'Regular Payments': { currency: set('homeMoney'), per: 'Month', status: 'Yes' }, Limits: { country: set('home'), kind: 'No more than', count: 'Every day' }, Accounts: { where: 'Inside', currency: set('homeMoney'), statements: 'Every month', due: '3' }, House: { date: Core.iso(today()), kind: 'Rent' }, 'Pay and Interest': { date: Core.iso(today()), kind: 'Pay' }, 'Days Worked': { date: Core.iso(today()) }, 'Key Dates': { area: 'House', again: 'Every year' }, 'Budget Lines': { where: 'Inside', currency: set('liveMoney'), per: 'Month' } }[t]);
   }
   function welcome() {
     $('app').innerHTML = '<header class="sea"><div class="in" style="padding-block:clamp(24px,8vh,90px)"><h1>Know your days.<br>Know your visa dates.</h1><p style="font-size:19px;max-width:34em">For people living abroad. It counts everyone’s days in each country, warns you before visa dates, and can keep a budget.</p><div class="row"><button class="sun" data-do="demo">Try it with made-up people</button><button data-do="own">Start with my own details</button>' + (Google.ready() ? '<button data-do="pick">I already have a sheet</button>' : '') + '</div><p style="color:var(--sky)">No account needed. What you type stays on this device unless you connect a Google Sheet. <a href="privacy.html" style="color:inherit">Privacy</a></p>' + (note ? '<div class="err" role="alert"><p>' + h(note) + '</p></div>' : '') + '</div></header>';
