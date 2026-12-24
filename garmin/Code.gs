@@ -1,7 +1,7 @@
 // Garmin to Life Dashboard. Lives inside your own Google Sheet and only reads from Garmin.
 // It fills the tabs "Daily", "Runs and Swims" and "Segment Times". Nothing else in the sheet is changed.
 // Your Garmin key is kept in this script's private properties, never in a cell.
-var BASE = 'https://personal.connectapi.garmin.com', FIRST_DAY = '2026-01-01', DAY = 86400000, STOP_AFTER = 270000;
+var BASE = 'https://personal.connectapi.garmin.com', FIRST_DAY = '2026-01-01', DAY = 86400000, STOP_AFTER = 270000, REST_FOR = 120000;
 
 function onOpen() {
   SpreadsheetApp.getUi().createMenu('Garmin').addItem('Link my Garmin', 'link').addItem('Get the latest now', 'now').addSeparator().addItem('Unlink', 'unlink').addToUi();
@@ -63,14 +63,24 @@ function daily(today, wrong) {
   var kinds = [
     ['Steps', function (a, b) { return '/usersummary-service/stats/steps/daily/' + a + '/' + b; }, ['totalSteps', 'steps'], function (v) { return Math.round(v); }],
     ['Hours slept', function (a, b) { return '/sleep-service/sleep/dailySleepSummariesByDate?startDate=' + a + '&endDate=' + b; }, ['sleepTimeSeconds', 'sleepTimeInSeconds', 'totalSleepTimeInSeconds', 'totalSleepSeconds', 'sleepDurationInSeconds'], function (v) { return Math.round(v / 360) / 10; }],
-    ['Resting heart rate', function (a, b) { return '/usersummary-service/v2/dailysummaries?startDate=' + a + '&endDate=' + b; }, ['restingHeartRate', 'restingHeartRateInBeatsPerMinute', 'restingHr', 'resting'], function (v) { return Math.round(v); }],
     ['VO2 max', function (a, b) { return '/metrics-service/metrics/maxmet/daily/' + a + '/' + b; }, ['vo2MaxPreciseValue', 'vo2MaxValue', 'vo2Max'], function (v) { return Math.round(v * 10) / 10; }]];
   kinds.forEach(function (k) {
     try { spans(from, today, 28).forEach(function (s) { perDay(get(k[1](s[0], s[1])), k[2]).forEach(function (x) { if (x.value > 0) (days[x.date] = days[x.date] || {})[k[0]] = String(k[3](x.value)); }); }); }
     catch (e) { if (/key/.test(e.message)) throw e; wrong.push(k[0] + ': ' + e.message); }
   });
   Object.keys(days).sort().forEach(function (d) { if (put(tab, 'day' + d, Object.assign({ Date: d }, days[d]))) n++; });
-  save(tab); return n ? n + (n === 1 ? ' day' : ' days') + ' of steps, sleep and heart rate.' : '';
+  save(tab);
+  try { resting(tab, from, Date.now()); } catch (e) { if (/key/.test(e.message)) throw e; wrong.push('Resting heart rate: ' + e.message); }
+  return n ? n + (n === 1 ? ' day' : ' days') + ' of steps, sleep and heart rate.' : '';
+}
+// Garmin gives resting heart rate one day at a time, so older days are filled in newest first, a few minutes' worth on each go.
+function resting(tab, from, began) {
+  var p = PropertiesService.getScriptProperties(), back = p.getProperty('restBack') || '9999-12-31';
+  tab.rows.filter(function (r) { return r.Steps && !r['Resting heart rate'] && (r.Date >= from || r.Date < back); }).sort(function (a, b) { return a.Date < b.Date ? 1 : -1; }).every(function (r) {
+    if (Date.now() - began > REST_FOR) return false;
+    var v = Number(deep(get('/wellness-service/wellness/dailyHeartRate?date=' + r.Date), ['restingHeartRate'])); if (v > 0) put(tab, r.Id, { 'Resting heart rate': String(Math.round(v)) }); if (r.Date < back) back = r.Date; return true;
+  });
+  save(tab); p.setProperty('restBack', back);
 }
 function activities(today) {
   var tab = open('Runs and Swims'), p = PropertiesService.getScriptProperties(), last = tab.rows.reduce(function (m, r) { return r.Date > m ? r.Date : m; }, ''), added = 0, todo = JSON.parse(p.getProperty('todo') || '[]');
@@ -114,6 +124,8 @@ function perDay(j, names) {
 }
 function activity(r) {
   var type = r.activityType && (r.activityType.typeKey || r.activityType) || r.activityTypeKey || '', kind = /run/i.test(type) ? 'Run' : /swim/i.test(type) ? 'Swim' : '', id = r.activityId || r.id, start = String(r.startTimeLocal || r.startTime || ''), m = Number(r.distance), s = Number(r.movingDuration || r.duration || r.elapsedDuration), h = Number(r.averageHR || r.averageHeartRate || r.avgHr);
+  // A hike started with the watch set to running isn't a run. Slower than 10 minutes a kilometre is walking.
+  if (kind === 'Run' && s / (m / 1000) > 600) return null;
   if (!kind || !id || !/^\d{4}-\d\d-\d\d/.test(start) || !(m > 0)) return null;
   return { id: String(id), kind: kind, date: start.slice(0, 10), metres: Math.round(m), seconds: Math.round(s) || '', heart: h > 0 ? String(Math.round(h)) : '' };
 }

@@ -28,7 +28,7 @@ function world(o = {}) {
       if (span[1] && !u.pathname.includes('activitylist')) assert.ok(C.num(span[2]) - C.num(span[1]) < 28);
       if (u.pathname.includes('/steps/')) return answer(200, days((d, n) => ({ calendarDate: d, totalSteps: 9000 + n % 10, stepGoal: 5 })));
       if (u.pathname.includes('Sleep')) return answer(200, days(d => ({ calendarDate: d, sleepTimeSeconds: 25560 })));
-      if (u.pathname.includes('dailysummaries')) return answer(200, { data: days(d => ({ calendarDate: d, movement: { steps: 1 }, heartRate: { restingHeartRate: 51 } })) });
+      if (u.pathname.includes('dailyHeartRate')) { w.rest = (w.rest || 0) + 1; w.now += w.restSlow || 0; return answer(200, { calendarDate: u.searchParams.get('date'), maxHeartRate: 140, restingHeartRate: u.searchParams.get('date') === '2026-05-05' ? null : 51, lastSevenDaysAvgRestingHeartRate: 53 }); }
       if (u.pathname.includes('maxmet')) return answer(200, days(d => ({ generic: { calendarDate: d, vo2MaxPreciseValue: 44.26 }, cycling: null })));
       if (u.pathname.includes('/activities')) { const s = +u.searchParams.get('start'), l = w.acts.filter(a => a.startTimeLocal.slice(0, 10) >= span[1] && a.startTimeLocal.slice(0, 10) <= span[2]); return answer(200, l.slice(s, s + 100)); }
       if (u.pathname.includes('/download')) { w.files++; w.now += w.slow || 0; return answer(200, w.fits[u.pathname.split('/').pop()]); }
@@ -49,7 +49,7 @@ test('times a segment one way only, takes the best lap, and starts again at the 
   assert.equal(g.timeOn(run(12.000, 12.015, 150), A, B), null); assert.equal(g.gate('nonsense'), null); assert.equal(g.timeOn(out, null, B), null);
 });
 test('the first collection: days, new runs, and nothing twice from Strava', () => {
-  const w = world({ acts: [act(3, '2027-02-19', 5000), act(2, '2027-02-18', 900, 'lap_swimming'), act(9, '2027-02-17', 30000, 'cycling'), act(1, '2026-12-11', 5070)], fits: { 3: fit(run(12.000, 12.030, 300)) } });
+  const w = world({ acts: [act(3, '2027-02-19', 5000), act(2, '2027-02-18', 900, 'lap_swimming'), act(9, '2027-02-17', 30000, 'cycling'), { ...act(8, '2027-02-16', 18748), movingDuration: 16266 }, act(1, '2026-12-11', 5070)], fits: { 3: fit(run(12.000, 12.030, 300)) } });
   w.tabs['Runs and Swims'].push(['s77', '2026-12-11', 'Run', '5064', '1717', '']); w.tabs.Segments.push(line('up', 12.01, 12.02)); w.tabs['Segment Times'].push(['s77-up', 'up', 's77', '2026-12-11', '111']);
   const said = w.go(); assert.match(said, /2 new runs and swims/); assert.match(said, /1 time added/);
   const d = w.rows('Daily'); assert.equal(d.length, C.num('2027-02-20') - C.num('2026-01-01') + 1); assert.deepEqual([d[0].Date, d[0]['Hours slept'], d[0]['Resting heart rate'], d[0]['VO2 max']], ['2026-01-01', '7.1', '51', '44.3']); assert.ok(+d[0].Steps >= 9000);
@@ -68,4 +68,8 @@ test('when things go wrong', () => {
   w = world({ down: 'maxmet', acts: [act(3, '2027-02-19', 5000)] }); assert.match(w.go(), /Not collected:\nVO2 max/); assert.ok(w.rows('Daily').length > 400); assert.equal(w.rows('Runs and Swims').length, 1);
   w = world({ expire: true }); w.go(); assert.equal(w.auth, 2); w = world({ busy: true }); assert.match(w.go(), /already running/);
   w = world(); delete w.tabs.Daily; assert.throws(() => w.go(), /tab is missing/);
+});
+test('resting heart rate is filled in newest first, over several goes, and asks once about a day without one', () => {
+  const w = world({ restSlow: 1000 }), got = () => w.rows('Daily').filter(r => r['Resting heart rate']).map(r => r.Date).sort(); w.go(); const a = got(); assert.ok(a.length > 100 && a.length < 130); assert.equal(a[a.length - 1], '2027-02-20');
+  for (let i = 0; i < 4; i++) w.go(); const all = w.rows('Daily').length; assert.equal(got().length, all - 1); const asked = w.rest; assert.equal(asked, all); w.go(); assert.equal(w.rest, asked);
 });
