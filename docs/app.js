@@ -1,5 +1,5 @@
 'use strict';
-var VERSION = '0.5.4';
+var VERSION = '0.5.5';
 // Rules for days, visa dates, limits, statements and the plan.
 // Pure functions: no Google, no screen, no clock. Shared by the page and the tests.
 var Core = (function () {
@@ -866,7 +866,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
   function fail(e) { busy = false; note = e && e.message || 'Something went wrong. Nothing was lost.'; draw(); seeNote(); }
   // Messages sit at the top, so bring one into view when it appears.
   function seeNote() { var n = document.querySelector('#app .err[role=alert]'); $('say').textContent = ''; if (n) n.scrollIntoView({ block: 'center' }); }
-  function sync() {
+  function sync(self) {
     if (busy || !D.sheet) return Promise.resolve();
     busy = true; note = ''; draw();
     var start = copy(S), id = D.sheet.id, seen, found = [];
@@ -886,7 +886,16 @@ if (typeof module !== 'undefined') module.exports = demoData;
         D.synced = Date.now(); keepIt();
       }
       quiet();
-    }).catch(fail);
+    }).catch(function (e) { if (self !== true) return fail(e); busy = false; quiet(); });
+  }
+  // The first tap after a while away also checks the sheet, so nobody looks at old details without knowing.
+  // Google only lets its window open from a tap. If it fails, the line at the top still says when the sheet was last matched.
+  var tried = 0;
+  function checkSelf(e) {
+    var now = Date.now();
+    if (!D || !D.sheet || busy || clashes.length || navigator.onLine === false || now - (D.synced || 0) < 18e5 || now - tried < 6e5 || !Google.ready()) return;
+    if (document.querySelector('#app form') || e.target.closest('a,[data-sync],[data-do],[data-settle]')) return;
+    tried = now; sync(true);
   }
   function settle(i, mine) {
     var c = clashes[i], put = function (rows, row) { var hit = false; rows = rows.map(function (x) { if (x.id !== c.id) return x; hit = true; return row; }).filter(Boolean); if (!hit && row) rows.push(row); return rows; };
@@ -1059,7 +1068,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
     if (!l.length) return '';
     return '<section id="limits"><h2>Day limits</h2><div class="two">' + l.map(function (x) {
       var top = Math.max(x.days, x.total, 1), word = x.weekdays ? ' weekdays' : ' days';
-      return '<div style="display:grid;gap:8px"><h3>' + h(cap(who([x.who]))) + ' in ' + h(land(x.country)) + ': ' + (x.aim !== null ? 'aim for ' + x.aim + word + ', ' + x.days + ' allowed' : (x.most ? 'up to ' : 'at least ') + x.days + word) + '</h3><div class="meter ' + (x.most && !x.ok ? 'bad' : '') + '"><i class="plan" style="width:' + x.total / top * 100 + '%"></i><i style="width:' + x.used / top * 100 + '%"></i></div><div>' + (x.state === 'later' ? 'Starts ' + date(x.from) + '. ' : x.used + ' so far. ') + (x.total > x.used ? x.total + ' with your plans. ' : '') + (x.most ? (x.left < 0 ? '<b>' + -x.left + ' too many.</b>' : x.aim !== null ? (x.aimLeft < 0 ? -x.aimLeft + ' over your aim, ' + x.left + ' left before the limit' : x.aimLeft + ' left') : x.left + ' left') : x.ok ? 'On course' : '<b>' + x.left + ' short on current plans.</b>') + '</div><div class="soft">' + span(x.from, x.to) + '</div></div>';
+      return '<div style="display:grid;gap:8px"><h3>' + h(cap(who([x.who]))) + ' in ' + h(land(x.country)) + ': ' + (x.most && !x.days ? 'no' + word + ' allowed' : x.aim !== null ? 'aim for ' + x.aim + word + ', ' + x.days + ' allowed' : (x.most ? 'up to ' : 'at least ') + x.days + word) + '</h3><div class="meter ' + (x.most && !x.ok ? 'bad' : '') + '"><i class="plan" style="width:' + x.total / top * 100 + '%"></i><i style="width:' + x.used / top * 100 + '%"></i></div><div>' + (x.state === 'later' ? 'Starts ' + date(x.from) + '. ' : x.days || x.used ? x.used + ' so far. ' : '') + (x.total > x.used ? x.total + ' with your plans. ' : '') + (x.most ? (x.left < 0 ? '<b>' + -x.left + ' too many.</b>' : x.aim !== null ? (x.aimLeft < 0 ? -x.aimLeft + ' over your aim, ' + x.left + ' left before the limit' : x.aimLeft + ' left') : x.days ? x.left + ' left' : x.state === 'later' ? '' : 'None used') : x.ok ? 'On course' : '<b>' + x.left + ' short on current plans.</b>') + '</div><div class="soft">' + span(x.from, x.to) + '</div></div>';
     }).join('') + '</div></section>';
   }
 
@@ -1392,8 +1401,8 @@ if (typeof module !== 'undefined') module.exports = demoData;
   function welcome() {
     $('app').innerHTML = '<header class="sea"><div class="in" style="padding-block:clamp(24px,8vh,90px)"><h1>Know your days.<br>Know your visa dates.</h1><p style="font-size:19px;max-width:34em">For people living abroad. It counts everyone’s days in each country, warns you before visa dates, and can keep a budget.</p><div class="row"><button class="sun" data-do="demo">Try it with made-up people</button><button data-do="own">Start with my own details</button>' + (Google.ready() ? '<button data-do="pick">I already have a sheet</button>' : '') + '</div><p style="color:var(--sky)">No account needed. What you type stays on this device unless you connect a Google Sheet. <a href="privacy.html" style="color:inherit">Privacy</a></p>' + (note ? '<div class="err" role="alert"><p>' + h(note) + '</p></div>' : '') + '</div></header>';
   }
-  // Redraws only when nobody is in the middle of typing.
-  function quiet() { var a = document.activeElement; if (a && a.closest && a.closest('form')) { var l = $('linkline'); if (l) l.textContent = 'Matched your sheet just now'; return; } draw(); }
+  // Redraws only when nobody has a form open, so nothing typed is lost.
+  function quiet() { if (document.querySelector('#app form')) { var l = $('linkline'); if (l) { if (D.synced && Date.now() - D.synced < 6e4) l.textContent = 'Matched your sheet just now'; l.nextElementSibling.disabled = busy; } return; } draw(); }
   function act(what) {
     if (what === 'demo' || what === 'own') { D = { data: what === 'demo' ? demoData(today()) : freshData(), base: blankData(), sheet: null, synced: 0, demo: what === 'demo' }; S = D.data; keepIt(); go(what === 'own' ? 'setup' : 'now'); }
     else if (what === 'pick' || what === 'make') connect(what);
@@ -1411,6 +1420,7 @@ if (typeof module !== 'undefined') module.exports = demoData;
     var b = e.target.closest('button'); if (!b) return; var d = b.dataset;
     if (d.do) act(d.do); else if (d.sync) sync(); else if (d.settle) settle(+d.settle, !!d.mine);
   });
+  document.addEventListener('click', checkSelf);
   // Another tab of the app changed something.
   window.addEventListener('storage', function (e) { if (e.key === KEY && !busy) { D = null; S = null; open(); quiet(); } });
   open(); draw(); Google.warm().catch(function () {});

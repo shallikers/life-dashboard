@@ -105,6 +105,13 @@ with sync_playwright() as pw:
     with s.expect_download() as d: s.click('text=Download every payment')
     d.value.save_as(OUT+'/pay.csv'); t=open(OUT+'/pay.csv',encoding='utf-8-sig').read(); ok('the payment list has the rent and pay in it','Rent,900' in t and 'Pay,1000,GBP,200.50' in t)
     s.click('nav >> text=Set up'); s.click('button[data-set=Fitness]'); s.select_option('#s-fitness','Yes'); s.fill('#s-runsAim','3'); s.click('form[data-form=settings] >> text=Save'); s.wait_for_timeout(400); ok('the fitness page can be turned on',s.locator('nav >> text=Fitness').count()==1)
+    # the first tap after a while away checks the sheet by itself
+    away="(()=>{const k='life-dashboard-1',d=JSON.parse(localStorage[k]);d.synced=Date.now()-36e5;localStorage[k]=JSON.stringify(d)})()"
+    row=lambda n:sheet['tabs']['Cash']['cells'].append([n,'2027-02-13','500']); cash=lambda p:p.evaluate("JSON.parse(localStorage['life-dashboard-1']).data.Cash.map(x=>x.id)")
+    row('auto1'); s.evaluate(away); s.reload(); s.wait_for_selector('nav'); s.wait_for_timeout(200); ok('nothing is asked for before a tap','auto1' not in cash(s)); s.click('nav >> text=Trips'); s.wait_for_timeout(600); ok('the first tap checks the sheet','auto1' in cash(s) and s.locator('h1').inner_text()=='Trips')
+    row('auto2'); s.click('nav >> text=Budget'); s.wait_for_timeout(400); ok('and then leaves it alone','auto2' not in cash(s))
+    s.evaluate(away); s.reload(); s.wait_for_selector('nav'); s.evaluate("google.accounts.oauth2.initTokenClient=c=>({requestAccessToken:()=>setTimeout(()=>c.error_callback({type:'popup_closed'}),20)})"); s.click('nav >> text=Trips'); s.wait_for_timeout(300); ok('a closed window is no fuss',s.locator('.err').count()==0 and 'Matched your sheet at' in s.locator('#linkline').inner_text() and s.locator('[data-sync]').is_enabled())
+    s.evaluate(away); s.reload(); s.wait_for_selector('nav'); s.click('nav >> text=Trips >> nth=0',position={'x':2,'y':2},no_wait_after=True); s.click('text="Add a flight"'); s.fill('#f-flight','TYPING'); s.locator('h2').first.click(); s.wait_for_timeout(700); ok('typing is never lost to a check',s.input_value('#f-flight')=='TYPING' and 'auto2' in cash(s)); s.click('[data-cancel=Flights]')
     s.click('nav >> text=Now'); s.screenshot(path=OUT+'/linked.png',full_page=True)
     print('page errors:',errs); b.close()
 sys.exit(1 if errs else 0)
