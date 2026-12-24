@@ -32,7 +32,7 @@ test('the home banks add up, with the country you live in as one group', () => {
   s['Pay and Interest'] = [{ id: 'p', date: '2027-02-28', kind: 'Pay', amount: '5000', tax: '900', net: '3700' }];
   const f = C.flow(s, '2027-02', C.num('2027-03-10')), g = k => f.groups.find(x => x.name === k);
   near(g('Thailand').spent, 101); near(g('Thailand').plan, 28 * 25); near(g('House').spent, 800); near(g('Everyday').spent, 20); near(g('Family').plan, 300);
-  near(f.oneOff, 400); near(f.ahead, 1000); near(f.spent, 1221); near(f.out, 2621); near(f.pay, 3700); near(f.left, 1079);
+  near(f.oneOff, 400); near(f.ahead, 1000); near(f.spent, 1221); near(f.out, 2621); near(f.came, 3700); near(f.left, 1079);
   near(f.out, C.sum(C.moves(s, '2027-02').filter(r => r.kind !== 'Leave out'), r => r.home));
 });
 test('one payslip row for several months isn’t taken for a month’s pay', () => {
@@ -42,7 +42,7 @@ test('the house: the agent’s statement, then what you pay', () => {
   const s = base(); s.House = [['Rent', 900], ['Agent fee', 90], ['Tax held back', 162], ['Mortgage interest', 500]].map(([kind, amount], i) => ({ id: 'h' + i, date: '2027-02-05', kind, amount: String(amount) }));
   s.Spending = [sp('2027-02-01', 'Mortgage', 1800, home({ part: 'House', kind: 'Regular' })), sp('2027-02-01', 'Broadband', 25, home({ part: 'House', kind: 'Regular' }))];
   const h = C.houseMonth(s, '2027-02'); near(h.sent, 648); near(h.out, 1825); near(h.cost, 1177);
-  near(C.flow(s, '2027-02', C.num('2027-03-10')).groups.find(x => x.name === 'House').spent, 1177);
+  near(C.flow(s, '2027-02', C.num('2027-03-10')).groups.find(x => x.name === 'House').spent, 1825);
   assert.equal(C.houseMonth(s, '2027-03').any, false);
 });
 test('regular payments are matched to the month, newest first', () => {
@@ -81,4 +81,28 @@ test('variance over time: newest first, trial and unfinished months left out of 
 test('whole numbers still add up to the rounded total', () => {
   for (const l of [[58450, 7807.25, 3598, 2443, 534, 375], [2783.33, 371.77, 171.33, 116.33, 25.43, 17.86], [0.4, 0.4, 0.4], [-5.5, 10.25], []]) assert.equal(C.whole(l).reduce((a, b) => a + b, 0), Math.round(l.reduce((a, b) => a + b, 0)));
   assert.deepEqual(C.whole([2783.33, 371.77, 171.33, 116.33, 25.43, 17.86]), [2783, 372, 171, 116, 26, 18]);
+});
+
+test('rent is money in, and the house line is only what leaves your bank', () => {
+  const s = base(), b = (id, amount, part) => ({ id, name: id, where: 'Outside', amount: String(amount), currency: 'GBP', per: 'Month', part });
+  s['Budget Lines'] = [b('mortgage', 1800, 'House'), b('rent', -900, 'House, through the agent'), b('agent', 90, 'House, through the agent'), b('tax', 162, 'House, through the agent')];
+  s.House = [['Rent', 900], ['Agent fee', 90], ['Tax held back', 162]].map(([kind, amount], i) => ({ id: 'h' + i, date: '2027-02-05', kind, amount: String(amount) }));
+  s.Spending = [sp('2027-02-01', 'Mortgage', 1800, home({ part: 'House', kind: 'Regular' })), sp('2027-02-02', 'To my other account', 5000, home({ kind: 'Leave out', group: 'Between your accounts' }))];
+  s['Pay and Interest'] = [{ id: 'p', date: '2027-02-25', kind: 'Pay', amount: '5000', tax: '900', net: '3700' }, { id: 'q', date: '2027-02-03', kind: 'Pension', amount: '209', tax: '9' }];
+  const f = C.flow(s, '2027-02', C.num('2027-03-10')), h = f.groups.find(x => x.name === 'House');
+  near(h.plan, 1800); near(h.spent, 1800); near(f.rent, 648); near(f.came, 4548); near(f.left, 2748);
+  assert.deepEqual(C.moneyIn(s, '2027-02').list.map(r => r.name), ['Pay', 'Rent', 'Pension']);
+});
+test('every home payment is in one line, and the lines add up to what went out', () => {
+  const s = base(); s.Spending = [sp('2027-02-03', 'Shop', 4000), sp('2027-02-01', 'Sofa', 400, home({ kind: 'One-off' })), sp('2027-02-04', 'Rent', 40000, { kind: 'Paid ahead' }), sp('2027-02-05', 'Cinema', 20, home()), sp('2027-02-06', 'Power', 60, home({ kind: 'Regular', group: 'Bills' })), sp('2027-02-07', 'To savings', 99, home({ kind: 'Leave out' }))];
+  const f = C.flow(s, '2027-02', C.num('2027-03-10')), by = {}; C.moves(s, '2027-02').forEach(r => { const l = C.homeLine(s, r); if (l) by[l] = (by[l] || 0) + r.home; });
+  f.groups.forEach(g => near(g.spent, by[g.name])); near(by['One-off'], f.oneOff); near(by['Paid ahead'], f.ahead); near(C.sum(Object.values(by), v => v), f.out);
+});
+test('a month with no payslip after one that had it has no total for money in', () => {
+  const s = base(); s['Pay and Interest'] = [{ id: 'p', date: '2027-02-25', kind: 'Pay', amount: '5000', net: '3700' }, { id: 'i', date: '2027-03-31', kind: 'Savings interest', amount: '50' }];
+  assert.equal(C.moneyIn(s, '2027-03').total, null); near(C.moneyIn(s, '2027-04').total === null ? 0 : 1, 0); near(C.moneyIn(s, '2027-02').total, 3700);
+});
+test('variance at home leaves the trial and incomplete months out of the year', () => {
+  const s = base(); s.Spending = [sp('2027-02-05', 'Cinema', 20, home())]; const V = C.homeVariance(s, '2027', C.num('2027-03-10'));
+  assert.equal(V.list.length, 1); assert.equal(V.list[0].left, null); near(V.list[0].spent, 20);
 });

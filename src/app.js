@@ -1,7 +1,7 @@
 // The page. Everything is kept on this device first, so it opens at once and works offline.
 // If a Google Sheet is connected, changes go there when you're signed in.
 (function () {
-  var KEY = 'life-dashboard-1', D = null, S = null, view = 'now', edit = {}, errs = {}, busy = false, clashes = [], note = '', can = true, shown = '', wide = {}, fitYear = '', taxAt = null, packYear = '', packKind = 'uk', filt = {}, chartBy = 'day';
+  var KEY = 'life-dashboard-1', D = null, S = null, view = 'now', edit = {}, errs = {}, busy = false, clashes = [], note = '', can = true, shown = '', wide = {}, fitYear = '', taxAt = null, packYear = '', packKind = 'uk', filt = {}, chartBy = 'day', homeBy = 'cost';
   var $ = function (id) { return document.getElementById(id); };
   var MON = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var DAY = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -231,7 +231,7 @@
     if (least) fact('trips', 'limits', title(least), least.used + ' of ' + least.days, 'At least ' + least.days + ' ' + range(least) + '. ' + (least.used >= least.days ? 'You’ve done them.' : (least.total > least.used ? 'Your plans make it ' + least.total + (least.ok ? ', so you’re on course.' : '.') : '') + (least.ok ? '' : ' <b>That’s ' + least.left + ' short.</b>')));
     if (yesBudget()) {
       var m = monthNow(), F = Core.flow(S, m, t), x = Core.spend(S, m, t), name = MON[+m.slice(5) - 1], plan = Core.dailyBudget(S), note = F.trial ? ' Trial month.' : F.has && !F.complete ? ' Some statements are still missing.' : '';
-      if (F.has) fact('uk', '', label('uk') + ' banks', F.left === null ? p0(F.out) + ' out' : p0(F.left) + ' left', (F.left === null ? 'In ' + name + ', against a plan of ' + p0(F.plan) + '.' : p0(F.pay) + ' in and ' + p0(F.out) + ' out in ' + name + '.') + note);
+      if (F.has) fact('uk', '', label('uk') + ' banks', F.left === null ? p0(F.out) + ' out' : p0(F.left) + ' left', (F.left === null ? 'In ' + name + ', against a plan of ' + p0(F.plan) + '.' : p0(F.came) + ' in and ' + p0(F.out) + ' out in ' + name + '.') + note);
       else fact('uk', '', label('uk') + ' banks', p0(F.plan), 'The plan for ' + name + '.');
       if (F.has && x.perDay) fact('live', '', h(titled(live())), own(x.perDay) + ' a day', 'In ' + name + (x.daily ? ', against ' + n0(x.daily) : '') + '.' + note);
       else if (plan) fact('live', '', h(titled(live())), own(plan) + ' a day', 'That’s the plan. Statements will show how it’s going.');
@@ -320,17 +320,20 @@
   // One line for each payment. Tapping it opens it.
   function txTable(m, side) {
     var home = side === 'uk', all_ = Core.moves(S, m).filter(function (r) { return home ? !r.local : r.inside || r.kind === 'Top-up'; }), pick = filt[side] || '', only = pick.slice(0, 5) === 'line:' ? pick.slice(5) : '', test = home ? function (r) { return r.inside || r.kind === 'Top-up'; } : function (r) { return r.sent; };
-    var l = all_.filter(function (r) { return only ? r.line === only : !pick || test(r) === (pick === 'a'); }), names_ = home ? ['All', titled(live()), 'Not ' + titled(live())] : ['All', 'Remitted', 'Not remitted'], both = all_.some(test) && all_.some(function (r) { return !test(r); });
+    if (home) all_ = Core.newestFirst(all_.concat(Core.moneyIn(S, m).list.map(function (r) { return { table: r.table, id: r.id, date: r.date, name: inName(r), home: r.amount, came: true, kind: 'In' }; }), Core.houseMonth(S, m).paid.filter(function (x) { return x.row.table === 'House'; }).map(function (x) { return { table: 'House', id: x.row.id, date: x.row.date, name: x.name, home: x.amount, kind: 'Regular', part: 'House' }; })));
+    var pile = function (r) { return r.came ? 'in' : r.kind === 'Leave out' ? 'x' : test(r) ? 'a' : 'b'; };
+    var l = all_.filter(function (r) { if (home && !only) return !pick || pile(r) === pick; return !r.came && (only ? (home ? Core.homeLine(S, r) : r.line) === only : !pick || test(r) === (pick === 'a')); }), names_ = home ? ['All', 'Money in', titled(live()), 'Not ' + titled(live()), 'Not counted'] : ['All', 'Remitted', 'Not remitted'], both = all_.some(test) && all_.some(function (r) { return !test(r); });
     var open = edit.Spending || edit.Cash, t = edit.Spending ? 'Spending' : 'Cash', isNew = open && open.isNew;
     var rows = l.map(function (r) {
+      if (r.came) return { c: [dm(r.date), h(r.name) + tg('Money in', 'g'), 'Money in', '', '<b class="under">+' + p2(r.home) + '</b>'] };
       if (open && !isNew && t === r.table && open.id === r.id) return '<tr><td colspan="5" class="formcell">' + rowForm(t, open) + '</td></tr>';
-      var g = home ? (r.part === 'House' ? 'House' : r.inside || r.kind === 'Top-up' ? titled(live()) : r.kind === 'Everyday' ? 'Everyday in ' + land(set('home')) : r.group) : r.line ? lineName(r.line, m) : r.group, out = r.kind === 'Leave out', reg = r.table === 'Spending' && r.kind === 'Regular' ? S['Regular Payments'].filter(function (q) { return q.account === r.account && Core.plain(q.name) === Core.plain(r.name) && (q.how === 'Direct Debit' || q.how === 'Standing order'); })[0] : null;
+      var g = home ? (r.part === 'House' ? 'House' : r.inside || r.kind === 'Top-up' ? titled(live()) : r.kind === 'Everyday' ? homeName('Everyday') : r.group) : r.line ? lineName(r.line, m) : r.group, out = r.kind === 'Leave out', reg = r.table === 'Spending' && r.kind === 'Regular' ? S['Regular Payments'].filter(function (q) { return q.account === r.account && Core.plain(q.name) === Core.plain(r.name) && (q.how === 'Direct Debit' || q.how === 'Standing order'); })[0] : null;
       var tag = out ? tg(home ? 'Not counted' : 'Not remitted') : r.kind === 'Ask me' || home && (r.kind === 'One-off' || r.kind === 'Paid ahead' || r.kind === 'Top-up') ? tg(r.kind === 'Ask me' ? 'Which is it?' : r.kind, 'o') : !home && !r.sent ? tg('Not remitted') : reg ? tg(reg.how) : '';
       return { cls: 'tap' + (out ? ' off' : ''), at: 'data-row="' + r.table + '" data-id="' + h(r.id) + '"', c: [dm(r.date), '<button class="nm" data-open="' + r.table + '" data-id="' + h(r.id) + '">' + h(r.name) + '</button>' + (r.fee && !home ? ' <i>with ' + n0(r.fee) + ' fee</i>' : '') + tag + (home && r.inside ? ' <i>' + own(r.own) + '</i>' : '') + '<small>' + h([g, accName(r.account)].filter(Boolean).join(', ')) + '</small>', h(g), h(accName(r.account)), home ? p2(r.home) : f2(r.own)] };
     });
-    var counted = l.filter(function (r) { return r.kind !== 'Leave out' && r.kind !== 'Ask me'; }), tot = Core.sum(counted, function (r) { return home ? r.home : 0; }); if (!home) tot = Core.sum(l, function (r) { return only || r.sent ? r.own : 0; });
-    return '<section id="tx"><div class="row" style="justify-content:space-between"><h2>Every ' + (home ? '' : (live() === 'Thailand' ? 'Thai ' : '')) + (only ? 'payment: ' + h(lineName(only, m)) : 'transaction' + (home ? '' : inMonth(m))) + '</h2>' + (only ? '<div class="pick"><button data-filt="" data-side="live">Show all</button></div>' : both ? '<div class="pick">' + names_.map(function (x, i) { var v = ['', 'a', 'b'][i]; return '<button data-filt="' + v + '" data-side="' + side + '" aria-pressed="' + (pick === v) + '">' + h(x) + '</button>'; }).join('') + '</div>' : '') + '<div class="row" style="gap:8px">' + (home ? '' : '<button data-open="Cash" data-id="new">Add a withdrawal</button>') + '<button data-open="Spending" data-id="new">Add a payment</button></div></div>' + (isNew ? rowForm(t, open) : open ? '' : errors('Spending') + errors('Cash')) +
-      (l.length || open ? tb(['Date', 'What', '>Group', '>Account', home ? '#Amount' : '#' + (set('liveMoney') === 'THB' ? 'Baht' : h(set('liveMoney')))], rows, ['', home || only ? 'Total' : 'Remitted', '', '', home ? p2(tot) : f2(tot)], 'tx') : '<p class="soft">Nothing for this month yet.</p>') + '</section>';
+    var came_ = Core.sum(l.filter(function (r) { return r.came; }), function (r) { return r.home; }), counted = l.filter(function (r) { return !r.came && r.kind !== 'Leave out' && r.kind !== 'Ask me'; }), tot = Core.sum(counted, function (r) { return home ? r.home : 0; }); if (!home) tot = Core.sum(l, function (r) { return only || r.sent ? r.own : 0; });
+    return '<section id="tx"><div class="row" style="justify-content:space-between"><h2>Every ' + (home ? '' : (live() === 'Thailand' ? 'Thai ' : '')) + (only ? 'payment: ' + h((home ? homeName : lineName)(only, m)) : 'transaction' + inMonth(m)) + '</h2>' + (only ? '<div class="pick"><button data-filt="" data-side="' + side + '">Show all</button></div>' : both ? '<div class="pick">' + names_.map(function (x, i) { var v = (home ? ['', 'in', 'a', 'b', 'x'] : ['', 'a', 'b'])[i]; return '<button data-filt="' + v + '" data-side="' + side + '" aria-pressed="' + (pick === v) + '">' + h(x) + '</button>'; }).join('') + '</div>' : '') + '<div class="row" style="gap:8px">' + (home ? '' : '<button data-open="Cash" data-id="new">Add a withdrawal</button>') + '<button data-open="Spending" data-id="new">Add a payment</button></div></div>' + (isNew ? rowForm(t, open) : open ? '' : errors('Spending') + errors('Cash')) +
+      (l.length || open ? tb(['Date', 'What', '>Group', '>Account', home ? '#Amount' : '#' + (set('liveMoney') === 'THB' ? 'Baht' : h(set('liveMoney')))], rows, home && !only ? (pick === 'x' ? null : [].concat(came_ ? [['', 'Money in', '', '', '+' + p2(came_)]] : [], pick === 'in' ? [] : [['', 'Out', '', '', p2(tot)]])) : ['', home || only ? 'Total' : 'Remitted', '', '', home ? p2(tot) : f2(tot)], 'tx') : '<p class="soft">Nothing for this month yet.</p>') + '</section>';
   }
   function toSort(m, inside) {
     var l = S.Spending.filter(function (r) { return r.kind === 'Ask me' && (r.where === 'Inside') === inside; }); if (!l.length) return '';
@@ -351,17 +354,72 @@
 
   // ---- The UK, or whichever country is home ----
   function ukHead() {
-    var x = Core.flow(S, monthNow(), today()), one = x.oneOff + x.ahead;
-    return moneyHead((land(set('home')) === 'the UK' ? 'UK' : titled(set('home'))) + ' banks', x.has ? [['Pay in', x.pay === null ? '–' : p0(x.pay), x.pay === null ? 'No payslip for this month' : ''], ['Normal month’s costs', p0(x.spent), 'Plan ' + p0(x.plan)], [x.ahead ? 'One-offs and paid ahead' : 'One-offs', p0(one)], ['Left over', x.left === null ? '–' : p0(x.left)]] : [['Planned costs', p0(x.plan)]], state(x, x.has));
+    var x = Core.flow(S, monthNow(), today());
+    return moneyHead((land(set('home')) === 'the UK' ? 'UK' : titled(set('home'))) + ' banks', [], ['All in ' + (set('homeMoney') === 'GBP' ? 'pounds' : h(set('homeMoney'))) + '.', state(x, x.has)].join(' '));
+  }
+  function homeName(g) { return g === live() ? titled(live()) : g === 'Everyday' ? 'Everyday, not in ' + titled(live()) : g === 'One-off' ? 'One-offs' : g; }
+  function varyP(v, p) { var d = Math.round(v) - Math.round(p); return !d ? '0' : '<span class="' + (d > 0 ? 'over' : 'under') + '">' + (d > 0 ? '+' : '−') + p0(Math.abs(d)) + '</span>'; }
+  function neg(v) { return (v < 0 ? '−' : '') + p0(Math.abs(v)); }
+  function homePick() { return '<div class="pick">' + [['cost', 'Costs'], ['both', 'In and out'], ['left', 'Left over']].map(function (x) { return '<button data-hby="' + x[0] + '" aria-pressed="' + (homeBy === x[0]) + '">' + x[1] + '</button>'; }).join('') + '</div>'; }
+  // Money in beside everything that went out. The part of the money out that is not in the budget is lighter.
+  function bothChart(V, m) {
+    var l = V.list.slice().reverse(), H = 200, P = 22, hi = Math.max.apply(null, l.map(function (x) { return Math.max(x.came || 0, x.spent + x.extra); }).concat(1)), y = function (n) { return P + (hi - n) / hi * H; }, bar = function (k, t, e) { return '<i class="' + k + '" style="top:' + y(t).toFixed(1) + 'px;height:' + (y(e) - y(t)).toFixed(1) + 'px"></i>'; };
+    var bars = l.map(function (x) {
+      var out = x.spent + x.extra, say_ = month(x.month) + ': ' + (x.came === null ? 'no payslip' : p0(x.came) + ' in') + ', ' + p0(out) + ' out' + (x.extra ? ', of which ' + p0(x.extra) + ' wasn’t in the budget' : '') + '.';
+      return '<button class="vb two' + (x.month === m && l.length > 1 ? ' on' : '') + (x.trial ? ' tr' : '') + '" data-show="' + x.month + '" data-tip="' + h(say_) + '" aria-label="' + h(say_) + '">' + bar('g', x.came || 0, 0) + bar('s', x.spent, 0) + (x.extra ? bar('e', out, x.spent) : '') + '<span>' + MON[+x.month.slice(5) - 1].slice(0, 3) + '</span></button>';
+    }).join('');
+    return '<div class="row" style="justify-content:space-between"><h3>Money in and out</h3>' + homePick() + '</div><div class="vc" style="height:' + (H + P + 26) + 'px">' + bars + '</div><div class="key"><span><i class="g"></i>In</span><span><i class="s"></i>Out, normal costs</span><span><i class="e"></i>Out, not in the budget</span></div><p class="tip soft" aria-live="polite"></p>';
+  }
+  function inName(r) { return r.name === 'Pay' ? 'Pay, after tax' : r.name === 'Rent' ? 'Rent, after the agent and tax' : r.name; }
+  // One bar a month. Costs have the budget across them. What was left goes up from the line, or down from it when more went out than came in.
+  function homeChart(V, m) {
+    if (homeBy === 'both') return bothChart(V, m);
+    var by = homeBy, l = V.list.slice().reverse(), H = 200, P = 22, out = by === 'left', v = l.map(function (x) { return out ? x.left || 0 : x.spent; }), bu = l.map(function (x) { return x.plan; });
+    var hi = Math.max.apply(null, v.concat(out ? [0] : bu, 1)), lo = out ? Math.min.apply(null, v.concat(0)) : 0, y = function (n) { return P + (hi - n) / (hi - lo) * H; };
+    var bars = l.map(function (x, i) {
+      var d = Math.round(v[i]) - Math.round(bu[i]), a = y(v[i]), z = y(0), b = y(bu[i]), red = out ? v[i] < 0 : d > 0, tall = function (k, t, e) { return '<i class="' + k + '" style="top:' + Math.min(t, e).toFixed(1) + 'px;height:' + Math.abs(e - t).toFixed(1) + 'px"></i>'; };
+      var say_ = month(x.month) + ': ' + (out ? x.left === null ? 'no payslip' : neg(v[i]) + (v[i] < 0 ? ', more went out than came in' : ' left over') : 'spent ' + p0(v[i]) + ', budget ' + p0(bu[i]) + ', ' + (d ? p0(Math.abs(d)) + (d > 0 ? ' over' : ' under') : 'on budget')) + '.';
+      return '<button class="vb' + (x.month === m && l.length > 1 ? ' on' : '') + (x.trial ? ' tr' : '') + '" data-show="' + x.month + '" data-tip="' + h(say_) + '" aria-label="' + h(say_) + '">' + (out ? tall(red ? 'o' : 's', a, z) : tall('s', red ? b : a, z) + (red ? tall('o', a, b) : '') + '<u style="top:' + b.toFixed(1) + 'px"></u>') + '<b style="top:' + (out && red ? z - 19 : Math.min(a, out ? a : b) - 19).toFixed(1) + 'px">' + (out ? neg(v[i]) : p0(v[i])) + '</b><span>' + MON[+x.month.slice(5) - 1].slice(0, 3) + '</span></button>';
+    }).join('');
+    return '<div class="row" style="justify-content:space-between"><h3>' + (out ? 'Left over in the month' : 'Normal costs in the month') + '</h3>' + homePick() + '</div>' +
+      '<div class="vc' + (l.length > 8 ? ' many' : '') + '" style="height:' + (H + P + 26) + 'px' + (out ? ';--z:' + y(0).toFixed(1) + 'px' : '') + '">' + (out && lo < 0 ? '<hr class="z" style="top:' + y(0).toFixed(1) + 'px">' : '') + bars + '</div><div class="key">' + (out ? '<span><i class="s"></i>Left over</span><span><i class="o"></i>More went out than came in</span>' : '<span><i class="s"></i>Spent</span><span><i class="o"></i>Over the budget</span><span><u></u>Budget</span>') + '</div><p class="tip soft" aria-live="polite"></p>';
+  }
+  function homeVary(m) {
+    var now = Core.iso(today()).slice(0, 4), V = Core.homeVariance(S, now, today()), row = function (x) { return [x.came === null ? '–' : p0(x.came), p0(x.spent), varyP(x.spent, x.plan), x.extra ? p0(x.extra) : '–', x.left === null ? '–' : neg(x.left)]; }; if (!V.list.length) return '';
+    if (!V.count) V = Core.homeVariance(S, V.list[0].month.slice(0, 4), today());
+    var rows = V.list.map(function (x) { return { cls: x.month === m ? 'cur' : '', c: ['<button class="cell" data-show="' + x.month + '">' + MON[+x.month.slice(5) - 1].slice(0, 3) + ' ' + x.month.slice(0, 4) + '</button>' + (x.trial ? tg('Trial') : x.waiting ? tg('Not complete', 'o') : '')].concat(row(x)) }; });
+    if (V.count) rows.unshift({ cls: 'sum', c: [V.year + (V.year === now ? ' so far' : '')].concat(row(V)) });
+    return '<section id="vary" class="five"><h2>Variance over time</h2>' + tb(['Month', '#Money in', '#Costs', '#Variance', '>#Not in the budget', '#Left over'], rows) + '<div>' + homeChart(V, m) + '</div></section>';
+  }
+  var HOMEHUE = { House: '#f47230', Everyday: '#00b894', 'Car and insurance': '#f2a600', Family: '#ee7fac', Subscriptions: '#008a17', 'Stops when you move': '#6a4ce2', 'Health cover': '#ec4647' };
+  function homePie(m, x) {
+    var d = x.groups.filter(function (g) { return g.spent > 0; }), all_ = Core.sum(d, function (g) { return g.spent; }), at = 0; if (!all_) return '';
+    var hue = function (g) { return g === live() ? '#257de0' : HOMEHUE[g] || '#aab7bf'; }, pct = Core.whole(d.map(function (g) { return g.spent / all_ * 100; })), pt = function (f) { var a = f * 2 * Math.PI; return (100 + 96 * Math.sin(a)).toFixed(2) + ' ' + (100 - 96 * Math.cos(a)).toFixed(2); };
+    var arcs = d.map(function (g, i) { var f = g.spent / all_, a = at; at += f; var tip = h(homeName(g.name) + ': ' + p0(g.spent) + ', ' + (pct[i] || 'under 1') + '%'); return '<path data-filt="line:' + h(g.name) + '" data-side="uk" data-tip="' + tip + '" fill="' + hue(g.name) + '" d="' + (f > 0.9999 ? 'M100 4A96 96 0 1 1 99.9 4Z' : 'M100 100L' + pt(a) + 'A96 96 0 ' + (f > 0.5 ? 1 : 0) + ' 1 ' + pt(at) + 'Z') + '"><title>' + tip + '</title></path>'; }).join('');
+    return '<div class="pie"><svg viewBox="0 0 200 200" role="img" aria-label="Normal costs' + inMonth(m) + ' by group">' + arcs + '</svg><ul>' + d.map(function (g, i) { return '<li><i style="background:' + hue(g.name) + '"></i><span>' + h(homeName(g.name)) + '</span><b>' + (pct[i] || '<1') + '%</b></li>'; }).join('') + '</ul></div><p class="soft" style="font-size:14px">Normal costs only. One-offs and anything paid ahead aren’t in the pie.</p>';
+  }
+  function homeBudget(m, x) {
+    var some = {}; Core.moves(S, m).forEach(function (r) { some[Core.homeLine(S, r)] = 1; });
+    var link = function (g) { return some[g] ? '<button class="cell" data-filt="line:' + h(g) + '" data-side="uk">' + h(homeName(g)) + '</button>' : h(homeName(g)); };
+    var extra = [['One-off', x.oneOff], ['Paid ahead', x.ahead]].filter(function (e) { return e[1]; }), pl = Core.whole(x.groups.map(function (g) { return g.plan; })), sp = Core.whole(x.groups.map(function (g) { return g.spent; }).concat(extra.map(function (e) { return e[1]; }))), add = function (l) { return Core.sum(l, function (v) { return v; }); }, n = x.groups.length;
+    var rows = x.groups.map(function (g, i) { return [link(g.name), pl[i] ? p0(pl[i]) : '–', x.has ? p0(sp[i]) : '–', x.has ? varyP(sp[i], pl[i]) : '–']; });
+    rows.push({ cls: 'sum', c: ['Normal costs', p0(add(pl)), x.has ? p0(add(sp.slice(0, n))) : '–', x.has ? varyP(add(sp.slice(0, n)), add(pl)) : '–'] });
+    var all_ = Core.moves(S, m), list = extra.map(function (e, i) {
+      var by = {}, l = []; all_.forEach(function (r) { if (Core.homeLine(S, r) !== e[0]) return; var g = by[r.name]; if (!g) { g = by[r.name] = { name: r.name, n: 0, v: 0, date: r.date, last: r.date, rows: [] }; l.push(g); } g.n++; g.v += r.home; g.rows.push(r); if (r.date < g.date) g.date = r.date; });
+      return { name: e[0], total: e[1], l: l };
+    });
+    var not = list.map(function (e) {
+      return [{ cls: 'sum', c: [link(e.name), p2(e.total)] }].concat(e.l.map(function (g) { return { c: ['<button class="nm" data-open="' + g.rows[0].table + '" data-id="' + h(g.rows[0].id) + '">' + h(g.name) + '</button><small class="all">' + (g.n > 1 ? g.n + ' payments, ' + dm(g.date) + ' to ' + dm(g.last) : dm(g.date)) + '</small>', p2(g.v)] }; }));
+    }).reduce(function (a, b) { return a.concat(b); }, []);
+    var T = Core.ledger(S, m, today()), inThai = Core.sum(all_.filter(function (r) { return r.inside && r.kind !== 'Leave out' && !r.local; }), function (r) { return r.home; });
+    return '<section id="month"><h2>Against the budget' + inMonth(m) + '</h2>' + tb(['', '#Budget', '#Spent', '#Variance'], rows) + (x.has ? '<p class="soft" style="font-size:14px">Tap a line to see its payments.</p>' : '') + homePie(m, x) + '</section>' +
+      (not.length ? '<section id="not"><h2>Not in the budget' + inMonth(m) + '</h2>' + tb(['', '#Amount'], not) + '</section>' : '') +
+      (x.has ? '<section id="left"><h2>What was left' + inMonth(m) + '</h2>' + tb(['', '#Amount'], (!Core.moneyIn(S, m).list.length ? [] : Core.moneyIn(S, m).list.map(function (r) { return [h(inName(r)), p2(r.amount)]; }).concat([{ cls: 'sum', c: ['<button class="cell" data-filt="in" data-side="uk">Money in</button>', x.came === null ? 'No payslip yet' : p2(x.came)] }])).concat([['Normal costs', '−' + p2(x.spent)]], extra.map(function (e) { return [homeName(e[0]), '−' + p2(e[1])]; }), [{ cls: 'sum', c: ['Out, same as the ledger', '−' + p2(x.out)] }]), x.came === null ? null : ['Left over', (x.left < 0 ? '−' : '') + p2(Math.abs(x.left))]) + (inThai ? '<p class="soft" style="font-size:14px">' + h(titled(live())) + ' was ' + p2(inThai) + ' of what went out, with ' + (extra.length ? 'its one-offs and rent paid ahead' : 'everything in it') + '. That’s the ' + n0(T.total) + ' ' + (set('liveMoney') === 'THB' ? 'baht' : h(set('liveMoney'))) + ' on the <button class="cell" data-go="live">' + h(titled(live())) + ' page</button>.</p>' : '') + '</section>' : '');
   }
   function ukPage() {
-    var m = monthNow(), t = today(), x = Core.flow(S, m, t), cur = set('homeMoney');
-    var nm = function (g) { return g === live() ? titled(live()) : g === 'Everyday' ? 'Everyday in ' + land(set('home')) : g; }, link = function (g) { return g === live() ? '<button class="cell" data-go="live">' + h(nm(g)) + '</button>' : g === 'House' && shows('house') ? '<button class="cell" data-go="house">House</button>' : h(nm(g)); };
-    var rows = x.groups.map(function (g) { return [link(g.name), g.plan ? p0(g.plan) : '–', x.has ? p0(g.spent) : '–', x.has ? gap(g.spent, g.plan) : '–']; });
-    if (x.oneOff) rows.push(['One-offs', '–', p0(x.oneOff), '–']); if (x.ahead) rows.push(['Paid ahead', '–', p0(x.ahead), '–']);
-    var where_ = '<section id="month"><h2>Where it went</h2>' + tb(['Group', '#Plan', '#Spent', '#Difference'], rows, ['Everything out', p0(x.plan), x.has ? p0(x.out) : '–', '']) + '</section>';
-    var mm = monthRows(function (k) { var f = Core.flow(S, k, t); return [f.pay === null ? '–' : p0(f.pay), p0(f.out), f.left === null ? '–' : p0(f.left)]; });
-    return regularAsks() + toSort(m, false) + '<div class="pair">' + where_ + taxPart() + '</div>' + (mm.length ? '<section><h2>Month by month</h2>' + tb(['Month', '#Pay in', '#Out', '#Left over'], mm) + '</section>' : '') + payPart() + debitPart(m, ['Direct Debit', 'Standing order'], 'Direct Debits and standing orders', 'dd') + debitPart(m, ['Card'], 'Subscriptions on a card', 'cards') + txTable(m, 'uk') + statementList();
+    var m = monthNow(), x = Core.flow(S, m, today());
+    return regularAsks() + toSort(m, false) + '<div class="pair top">' + taxPart() + homeVary(m) + '</div>' + payPart() + '<hr id="band">' +
+      '<div class="pair split"><div class="stack side">' + homeBudget(m, x) + debitPart(m, ['Direct Debit', 'Standing order'], 'Direct Debits and standing orders' + inMonth(m), 'dd') + debitPart(m, ['Card'], 'Subscriptions on a card' + inMonth(m), 'cards') + '</div><div class="side">' + txTable(m, 'uk') + '</div></div>' + statementList();
   }
   function debitPart(m, hows, title, id) {
     var d = Core.debits(S, m, hows); if (!d.list.length) return '';
@@ -374,8 +432,9 @@
     var y = homeAt(), P = Core.payslips(S, y, today()), open = edit['Pay and Interest'], other = Core.newestFirst(Core.within(S['Pay and Interest'], y).filter(function (r) { return r.kind !== 'Pay'; })), num_ = function (r, k) { return Number(r[k]) ? cents(r[k]) : '–'; }, cols = 9;
     var cents = function (v) { return '<span class="wide">' + p2(Number(v)) + '</span><span class="slim">' + p0(Number(v)) + '</span>'; };
     var form = function () { return '<tr><td colspan="' + cols + '" class="formcell">' + rowForm('Pay and Interest', open) + '</td></tr>'; };
-    var row = function (r, label_, off) { if (open && !open.isNew && open.id === r.id) return form(); return { cls: 'tap' + (off ? ' off' : ''), at: 'data-row="Pay and Interest" data-id="' + h(r.id) + '"', c: ['<button class="nm" data-open="Pay and Interest" data-id="' + h(r.id) + '">' + h(label_) + '</button>' + (r.note ? '<small class="all">' + h(r.note) + '</small>' : ''), num_(r, 'basic'), num_(r, 'extra'), num_(r, 'allow'), num_(r, 'amount'), num_(r, 'tax'), num_(r, 'ni'), num_(r, 'nest'), num_(r, 'net')] }; };
-    var body = P ? P.list.map(function (x) { return x.row ? row(x.row, MON[+x.month.slice(5) - 1]) : { cls: 'off', c: [MON[+x.month.slice(5) - 1] + tg('Missing', 'o'), '', '', '', '', '', '', '', ''] }; }).concat(P.together.map(function (r) { return row(r, 'Those ' + r.many + ' together', true); })) : [];
+    var row = function (r, label_, off, tag_) { if (open && !open.isNew && open.id === r.id) return form(); return { cls: 'tap' + (off ? ' off' : ''), at: 'data-row="Pay and Interest" data-id="' + h(r.id) + '"', c: ['<button class="nm" data-open="Pay and Interest" data-id="' + h(r.id) + '">' + h(label_) + '</button>' + (tag_ || '') + (r.note ? '<small class="all">' + h(r.note) + '</small>' : ''), num_(r, 'basic'), num_(r, 'extra'), num_(r, 'allow'), num_(r, 'amount'), num_(r, 'tax'), num_(r, 'ni'), num_(r, 'nest'), num_(r, 'net')] }; };
+    var cover = P && P.together.length === 1 ? P.list.filter(function (x) { return !x.row && x.month <= String(P.together[0].date).slice(0, 7); }) : [], joined = cover.length && cover.length === Number(P.together[0].many);
+    var body = P ? P.list.filter(function (x) { return !joined || cover.indexOf(x) < 0; }).map(function (x) { return x.row ? row(x.row, MON[+x.month.slice(5) - 1]) : { cls: 'off', c: [MON[+x.month.slice(5) - 1] + tg('Missing', 'o'), '', '', '', '', '', '', '', ''] }; }).concat(P.together.map(function (r) { return row(r, joined ? MON[+cover[cover.length - 1].month.slice(5) - 1] + ' to ' + MON[+cover[0].month.slice(5) - 1] : 'Those ' + r.many + ' together', true, joined ? tg(r.many + ' missing', 'o') : ''); })) : [];
     return '<section id="pay"><div class="row" style="justify-content:space-between"><h2>Payslips, ' + span(y.from, y.to) + '</h2><div class="row" style="gap:8px"><button data-tax="' + (y.year - 1) + '">Earlier</button><button data-tax="' + (y.year + 1) + '">Later</button><button data-open="Pay and Interest" data-id="new">Add one</button></div></div>' + (open && open.isNew ? rowForm('Pay and Interest', open) : open ? '' : errors('Pay and Interest')) +
       (P ? tb(['Month', '>#Basic', '>#Extra days', '>#Allowances', '#Taxable', '#Tax', '>#NI', '>#Pension', '#Take home'], body, ['Year so far', '', '', '', cents(P.amount), cents(P.tax), P.ni ? cents(P.ni) : '–', '', ''], 'pay') : '<p class="soft">No payslips for this tax year yet.</p>') + (other.length ? '<h3>Savings and other income</h3>' + tb(['Date', 'What', '#Amount', '#Tax taken'], other.map(function (r) { return open && !open.isNew && open.id === r.id ? form() : { cls: 'tap', at: 'data-row="Pay and Interest" data-id="' + h(r.id) + '"', c: [dm(r.date), '<button class="nm" data-open="Pay and Interest" data-id="' + h(r.id) + '">' + h(r.kind) + '</button>' + (r.note ? '<small class="all">' + h(r.note) + '</small>' : ''), p2(Number(r.amount)), p2(Number(r.tax) || 0)] }; })) : '') + '</section>';
   }
@@ -530,7 +589,7 @@
     var t = today(), l = Core.keyDates(S, t, areas), open = edit['Key Dates'], warn = Number(set('warn')), here = open && (open.isNew ? areas.indexOf(open.area) >= 0 || open.home === area : l.some(function (d) { return d.row.id === open.id; }));
     return '<section id="dates"><div class="row" style="justify-content:space-between"><h2>' + title + '</h2><button data-open="Key Dates" data-id="new" data-area="' + area + '">Add a date</button></div>' + (here && open.isNew ? rowForm('Key Dates', open) : open ? '' : errors('Key Dates')) + (l.length ? tb(['What', 'When', ''], l.map(function (d) {
       var r = d.row; if (here && !open.isNew && open.id === r.id) return '<tr><td colspan="3" class="formcell">' + rowForm('Key Dates', open) + '</td></tr>';
-      return { cls: 'tap', at: 'data-row="Key Dates" data-id="' + h(r.id) + '"', c: ['<button class="nm" data-open="Key Dates" data-id="' + h(r.id) + '">' + h(r.name) + '</button>' + (d.days < 0 ? tg('Passed', 'r') : d.days <= warn ? tg(d.days ? days(d.days) : 'Today', 'o') : '') + (r.note ? '<small class="all">' + h(r.note) + '</small>' : ''), date(d.date), '<button class="cell" data-did="' + h(r.id) + '">' + (edit.did === r.id ? (r.again === 'Every year' ? 'Tap again: move it on a year' : 'Tap again to remove it') : 'Done') + '</button>'] };
+      return { cls: 'tap', at: 'data-row="Key Dates" data-id="' + h(r.id) + '"', c: ['<button class="nm" data-open="Key Dates" data-id="' + h(r.id) + '">' + h(r.name) + '</button>' + (d.days < 0 ? tg('Passed', 'r') : d.days <= warn ? tg(d.days ? days(d.days) : 'Today', 'o') : '') + (r.note ? '<small class="all">' + h(r.note) + '</small>' : ''), '<span class="nw">' + date(d.date) + '</span>', '<button class="cell" data-did="' + h(r.id) + '">' + (edit.did === r.id ? (r.again === 'Every year' ? 'Tap again: move it on a year' : 'Tap again to remove it') : 'Done') + '</button>'] };
     })) : here ? '' : '<p class="soft">None yet.</p>') + '</section>';
   }
 
@@ -682,7 +741,8 @@
     else if (d.month) { var m = monthNow(); filt = {}; shown = d.month === '1' ? Core.nextMonth(m) : Core.iso(Core.num(m + '-01') - 1).slice(0, 7); draw(); }
     else if (d.show) { shown = d.show; filt = {}; edit = {}; draw(); var bd = $('band'); if (bd) bd.scrollIntoView({ block: 'start' }); else scrollTo(0, 0); }
     else if (d.by) { chartBy = d.by; draw(); }
-    else if (d.filt != null) { filt[d.side] = d.filt; draw(); var tx = $('tx'); if (tx && d.filt.slice(0, 5) === 'line:') tx.scrollIntoView({ block: 'start' }); }
+    else if (d.hby) { homeBy = d.hby; draw(); }
+    else if (d.filt != null) { filt[d.side] = d.filt; draw(); var tx = $('tx'); if (tx && (d.filt.slice(0, 5) === 'line:' || b.className === 'cell')) tx.scrollIntoView({ block: 'start' }); }
     else if (d.set != null) { errs = {}; if (d.view) view = d.view; edit = d.set ? { settings: d.set } : {}; draw(); var sf = document.querySelector('form[data-form=settings]'); if (sf) sf.scrollIntoView({ block: 'nearest' }); }
     else if (d.fit) { fitYear = d.fit; draw(); }
     else if (d.tax) { taxAt = d.tax; edit = {}; draw(); }

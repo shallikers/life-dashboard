@@ -6,10 +6,12 @@ var Core = (function () {
 
   // ---- What the sheet holds. One entry per tab. ----
   var STATUS = ['Booked', 'Caught it', 'Missed it', 'Cancelled'];
-  var GROUPS = ['Food shopping', 'Eating out', 'Transport', 'Home', 'Health', 'Phones', 'Travel', 'Clothes', 'Fun', 'Fees', 'Rent', 'Bills', 'Family', 'Subscriptions', 'Health cover', 'Car and insurance', 'Stops when you move', 'Other'];
+  var GROUPS = ['Food shopping', 'Eating out', 'Transport', 'Home', 'Health', 'Phones', 'Travel', 'Clothes', 'Fun', 'Fees', 'Rent', 'Bills', 'Family', 'Subscriptions', 'Health cover', 'Car and insurance', 'Stops when you move', 'Other', 'Between your accounts'];
   var KINDS = ['Everyday', 'Regular', 'One-off', 'Paid ahead', 'Top-up', 'Leave out', 'Ask me'];
   var HOW = ['', 'Direct Debit', 'Standing order', 'Card'];
   var HOUSE = ['Rent', 'Agent fee', 'Tax held back', 'Mortgage interest', 'Mortgage repayment', 'Consent to let', 'Insurance', 'Repairs', 'Broadband', 'TV licence', 'Other cost'];
+  // Budget lines the letting agent settles before the rent reaches your bank: the rent itself, their fee, and tax they hold back.
+  var THROUGH = 'House, through the agent';
   var TABLES = {
     'People': { one: 'person', cols: [
       { key: 'id', label: 'Id', type: 'id' },
@@ -54,7 +56,7 @@ var Core = (function () {
       { key: 'per', label: 'Every', type: 'choice', options: ['Day', 'Month', 'Year'], need: true },
       { key: 'from', label: 'From', type: 'date' },
       { key: 'to', label: 'Until', type: 'date' },
-      { key: 'part', label: 'Part of', type: 'choice', late: true, options: ['', 'House'], empty: 'Nothing special', help: 'House puts it on the page for the house you let' },
+      { key: 'part', label: 'Part of', type: 'choice', late: true, options: ['', 'House', THROUGH], empty: 'Nothing special', help: 'For the house you let. Choose “through the agent” for the rent, as a minus, and for anything taken off it' },
       { key: 'group', label: 'Group', type: 'choice', late: true, options: [''].concat(GROUPS), empty: 'Other', help: 'So it can be set against what you spend' }
     ] },
     'Flights': { one: 'flight', cols: [
@@ -159,7 +161,7 @@ var Core = (function () {
     'Pay and Interest': { one: 'payment to you', cols: [
       { key: 'id', label: 'Id', type: 'id' },
       { key: 'date', label: 'Date', type: 'date', need: true },
-      { key: 'kind', label: 'What', type: 'choice', options: ['Pay', 'Savings interest', 'Dividends', 'Other'], need: true },
+      { key: 'kind', label: 'What', type: 'choice', options: ['Pay', 'Pension', 'Savings interest', 'Dividends', 'Other'], need: true },
       { key: 'amount', label: 'Amount before tax', type: 'number', need: true },
       { key: 'tax', label: 'Tax taken', type: 'number' },
       { key: 'note', label: 'Note', type: 'text' },
@@ -514,27 +516,50 @@ var Core = (function () {
     var off = AGENT.filter(function (k) { return by[k]; }).map(function (k) { return { name: k, amount: by[k] }; }), rent = by.Rent || 0, sent = rent - sum(off, function (x) { return x.amount; });
     var paid = moves(s, month).filter(function (r) { return r.part === 'House' && r.kind !== 'Leave out'; }).map(function (r) { return { name: r.name, amount: r.home, row: r }; });
     l.forEach(function (r) { if (r.kind !== 'Rent' && AGENT.indexOf(r.kind) < 0 && ONLYTAX.indexOf(r.kind) < 0) paid.push({ name: r.kind, amount: Number(r.amount) || 0, row: { table: 'House', id: r.id, date: r.date } }); });
-    var ids = (s['Budget Lines'] || []).filter(function (x) { return x.part === 'House'; }).map(function (x) { return x.id; }), p = plan(s, month).rows.filter(function (r) { return ids.indexOf(r.id) >= 0; });
+    var ids = (s['Budget Lines'] || []).filter(isHouse).map(function (x) { return x.id; }), p = plan(s, month).rows.filter(function (r) { return ids.indexOf(r.id) >= 0; });
     var all = sum(paid, function (x) { return x.amount; });
     return { month: month, list: l, rent: rent, off: off, sent: sent, paid: paid, out: all, cost: all - sent, any: !!(l.length || paid.length), planRows: p, plan: sum(p, function (r) { return r.home; }) };
   }
   // Everything that leaves the home banks in a month, by group, against the plan. The country you live in is one group.
+  // What reached the home banks in a month: take-home pay, pensions, interest and dividends after tax, and the rent once the agent has taken theirs. Moves between your own accounts are never in here.
+  function moneyIn(s, month) {
+    var rows = (s['Pay and Interest'] || []).filter(function (r) { return !(Number(r.many) > 1) && (r.kind !== 'Pay' || Number(r.net)); }), of = function (r) { return String(r.date).slice(0, 7); };
+    var l = rows.filter(function (r) { return of(r) === month; }).map(function (r) { return { table: 'Pay and Interest', id: r.id, date: r.date, name: r.kind, amount: r.kind === 'Pay' ? Number(r.net) : (Number(r.amount) || 0) - (Number(r.tax) || 0) }; });
+    var H = houseMonth(s, month), rent = H.list.filter(function (r) { return r.kind === 'Rent' || AGENT.indexOf(r.kind) >= 0; })[0]; if (rent) l.push({ table: 'House', id: rent.id, date: rent.date, name: 'Rent', amount: H.sent });
+    // With pay the month before but none this month, a payslip is probably missing, so there is no total yet.
+    var pay = l.some(function (r) { return r.name === 'Pay'; }), last = iso(num(month + '-01') - 1).slice(0, 7), due = !pay && rows.some(function (r) { return r.kind === 'Pay' && of(r) === last; });
+    return { list: newestFirst(l), total: l.length && !due ? sum(l, function (r) { return r.amount; }) : null };
+  }
+  function isHouse(x) { return x.part === 'House' || x.part === THROUGH; }
+  // Which line of the home page a payment belongs to. Every payment is in one line only.
+  function homeLine(s, r) {
+    if (r.local || r.kind === 'Leave out' || r.kind === 'Ask me') return '';
+    if (r.part === 'House') return 'House';
+    if (r.kind === 'One-off' || r.kind === 'Paid ahead') return r.kind;
+    return r.inside || r.kind === 'Top-up' ? setting(s, 'live') : r.kind === 'Everyday' ? 'Everyday' : r.group || 'Other';
+  }
+  // Normal costs against the budget, month by month, with what was left.
+  function homeVariance(s, year, today) {
+    var first = setting(s, 'statementsFrom'), out = { year: year, list: [], count: 0, spent: 0, plan: 0, extra: 0, came: 0, left: 0, known: true };
+    months(s, today, 12).forEach(function (q) { var f = flow(s, q.month, today); if (!f.has) return; var x = { month: q.month, spent: f.spent, plan: f.plan, extra: f.oneOff + f.ahead, came: f.came, left: f.left, trial: q.month < first, waiting: !f.complete }; out.list.unshift(x); if (x.trial || x.waiting || q.month.slice(0, 4) !== year) return; out.count++; out.spent += x.spent; out.plan += x.plan; out.extra += x.extra; if (x.left === null) out.known = false; else { out.left += x.left; out.came += x.came; } });
+    if (!out.known) out.left = out.came = null; return out;
+  }
   function flow(s, month, today) {
-    var x = spend(s, month, today), lines = s['Budget Lines'] || [], live = setting(s, 'live'), g = {}, order = [], one = 0, ahead = 0, H = houseMonth(s, month);
+    var x = spend(s, month, today), lines = s['Budget Lines'] || [], live = setting(s, 'live'), g = {}, order = [], one = 0, ahead = 0, H = houseMonth(s, month), rent = 0, I = moneyIn(s, month);
     var add = function (name, k, v) { if (!g[name]) { g[name] = { name: name, plan: 0, spent: 0 }; order.push(name); } g[name][k] += v; };
     add(live, 'plan', x.lines[0].plan + x.lines[1].plan);
-    plan(s, month).rows.forEach(function (r) { if (r.where !== 'Outside') return; var l = lines.filter(function (b) { return b.id === r.id; })[0]; add(l.part === 'House' ? 'House' : l.group || 'Other', 'plan', r.home); });
+    plan(s, month).rows.forEach(function (r) { if (r.where !== 'Outside') return; var l = lines.filter(function (b) { return b.id === r.id; })[0]; if (l.part === THROUGH || l.part === 'House' && r.home < 0) { rent -= r.home; return; } add(l.part === 'House' ? 'House' : l.group || 'Other', 'plan', r.home); });
     moves(s, month).forEach(function (r) {
       if (r.kind === 'Leave out' || r.kind === 'Ask me' || r.local) return;
       if (r.part === 'House') return;
       if (r.kind === 'One-off') one += r.home; else if (r.kind === 'Paid ahead') ahead += r.home;
       else add(r.inside || r.kind === 'Top-up' ? live : r.kind === 'Everyday' ? 'Everyday' : r.group, 'spent', r.home);
     });
-    if (H.any) add('House', 'spent', H.cost);
+    if (H.paid.length) add('House', 'spent', H.out);
     var list = order.map(function (n) { return g[n]; }).filter(function (r) { return Math.abs(r.plan) >= 0.5 || Math.abs(r.spent) >= 0.005; }), rank = function (r) { return r.name === live ? 0 : r.name === 'House' ? 1 : r.name === 'Everyday' ? 3 : 2; };
     list.sort(function (a, b) { return rank(a) - rank(b) || b.plan - a.plan || b.spent - a.spent; });
-    var tp = sum(list, function (r) { return r.plan; }), ts = sum(list, function (r) { return r.spent; }), pay = takeHome(s, month);
-    return { month: month, groups: list, plan: tp, spent: ts, oneOff: one, ahead: ahead, out: ts + one + ahead, pay: pay, left: pay === null ? null : pay - ts - one - ahead, has: hasSpending(s, month), trial: x.trial, complete: x.complete, missing: x.missing };
+    var tp = sum(list, function (r) { return r.plan; }), ts = sum(list, function (r) { return r.spent; }), came = I.total;
+    return { month: month, groups: list, plan: tp, spent: ts, oneOff: one, ahead: ahead, out: ts + one + ahead, came: came, rent: rent, left: came === null ? null : came - ts - one - ahead, has: hasSpending(s, month), trial: x.trial, complete: x.complete, missing: x.missing };
   }
   // The payments you know about, matched to what the month's statements show.
   function debits(s, month, hows) {
@@ -613,13 +638,13 @@ var Core = (function () {
   }
   // The usual month, from the budget lines marked as part of the house. A month when everything has started.
   function housePlan(s, today) {
-    var l = (s['Budget Lines'] || []).filter(function (x) { return x.part === 'House'; }); if (!l.length) return null;
+    var l = (s['Budget Lines'] || []).filter(isHouse); if (!l.length) return null;
     var m = l.reduce(function (x, r) { var f = String(r.from || '').slice(0, 7); return f > x ? f : x; }, iso(today).slice(0, 7)), day = num(m + '-01'), ids = l.map(function (x) { return x.id; });
     if (l.some(function (r) { return num(r.from) !== null && num(r.from) > day; })) m = nextMonth(m);
     var rows = plan(s, m).rows.filter(function (r) { return ids.indexOf(r.id) >= 0; }); return { month: m, rows: rows, total: sum(rows, function (r) { return r.home; }) };
   }
   function homeTax(s, y) {
-    var h = house(s, y), l = within(s['Pay and Interest'], y), kinds = ['Pay', 'Savings interest', 'Dividends', 'Other'].map(function (k) { var m = l.filter(function (r) { return r.kind === k; }); return { name: k, count: m.length, amount: sum(m, function (r) { return r.amount; }), tax: sum(m, function (r) { return r.tax; }) }; });
+    var h = house(s, y), l = within(s['Pay and Interest'], y), kinds = ['Pay', 'Pension', 'Savings interest', 'Dividends', 'Other'].map(function (k) { var m = l.filter(function (r) { return r.kind === k; }); return { name: k, count: m.length, amount: sum(m, function (r) { return r.amount; }), tax: sum(m, function (r) { return r.tax; }) }; });
     if (h.rent || h.held) kinds.splice(1, 0, { name: 'Rent', count: h.list.filter(function (r) { return r.kind === 'Rent'; }).length, amount: h.rent, tax: h.held });
     kinds = kinds.filter(function (k) { return k.count; });
     return { list: l, kinds: kinds, amount: sum(kinds, function (k) { return k.amount; }), tax: sum(kinds, function (k) { return k.tax; }) };
@@ -728,6 +753,6 @@ var Core = (function () {
   }
 
   return { TABLES: TABLES, SETTINGS: SETTINGS, STATUS: STATUS, num: num, iso: iso, weekday: weekday, monthDays: monthDays, nextMonth: nextMonth, same: same, yes: yes,
-    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, variance: variance, whole: whole, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
+    RULES: RULES, setting: setting, rules: rules, lead: lead, arrivals: arrivals, months: months, taxOn: taxOn, taxYear: taxYear, HOUSE: HOUSE, monday: monday, weeks: weeks, steps: steps, fitMonths: fitMonths, segments: segments, homeYear: homeYear, house: house, housePlan: housePlan, homeTax: homeTax, worked: worked, keyDates: keyDates, yearOn: yearOn, daysIn: daysIn, within: within, people: people, person: person, place: place, visits: visits, visitNow: visitNow, visaDates: visaDates, limits: limits, toConfirm: toConfirm, statements: statements, plan: plan, cash: cash, dailyBudget: dailyBudget, GROUPS: GROUPS, KINDS: KINDS, moves: moves, ledger: ledger, moneyIn: moneyIn, homeLine: homeLine, homeVariance: homeVariance, variance: variance, whole: whole, DAY: DAY, takeHome: takeHome, houseMonth: houseMonth, flow: flow, debits: debits, payslips: payslips, remits: remits, newestFirst: newestFirst, sum: sum, plain: plainName, ownMoney: ownMoney, homeMoney: homeMoney, hasSpending: hasSpending, spend: spend, yearSoFar: yearSoFar, broughtIn: broughtIn, newRegular: newRegular, check: check };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
